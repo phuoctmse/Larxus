@@ -38,6 +38,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
+- `data placement` is a break when the new image keeps less than half of the data in
+  the volume and writes a similar amount elsewhere. One small file in the volume was
+  enough for ok or a note. A place outside the volumes that both images write to, but
+  where the new one writes much more, is a note.
 
 ## [0.1.0] - 2026-12-26
 

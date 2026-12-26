@@ -28,6 +28,7 @@ Compares how two container images behave. Read README.md first.
 - `internal/compare/observe.go`: runs one image, collects facts
 - `internal/compare/lines.go`: compares what `-read` printed, line by line
 - `internal/compare/written.go`, `ports.go`: where data went, open ports
+- `internal/compare/moved.go`: did data move out of a volume, by size
 - `internal/compare/writable.go`: can the new image write to the old data
 - `internal/compare/judge.go`: turns facts into checks (`judge`)
 - `e2e/`: real containers built FROM scratch; one broken image per check

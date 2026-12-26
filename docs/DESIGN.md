@@ -106,6 +106,28 @@ code cannot show.
   once.
 - Some places are expected to be thrown away and are ignored, such as `/tmp`,
   `/run`, `/var/cache` and `/var/log`.
+- One small file in the volume, such as a lock, says nothing about where the data
+  is. So `data placement` also compares sizes. Data moved out of a volume, a break,
+  when all of this holds:
+  - The new image keeps less than half of what the old one kept in that volume, and
+    at least 1 MB is missing.
+  - Outside the volumes, the new image writes at least half as much more as is
+    missing. A place that the old image also wrote to counts from 1 MB of growth.
+- What another volume under test gained is taken off what is missing, because data
+  that moved between two volumes is still kept.
+- A known place that grew by at least 1 MB, to at least twice its size, without data
+  missing from a volume is a note.
+- Half is generous on purpose. Versions preallocate files and rotate logs
+  differently, so sizes alone prove little, and a false break costs trust. Two things
+  must happen at once: the volume shrinks and another place grows. Under 1 MB, an
+  empty database cannot be told from a few settings.
+- The accepted limit of that: moved data is missed when it is under 1 MB, as with an
+  image that has little data yet, when more than half stays in the volume, for
+  example a large preallocated log, or when it is compressed to less than half.
+  `-write` and `-read` find those in `recreate`.
+- A harmless change can still trip it: an image that preallocates much less in the
+  volume and also unpacks programs, or changes the owner of large files, outside it.
+  A file that was only changed in place counts with its whole size.
 
 ## Ports
 
@@ -252,6 +274,9 @@ code cannot show.
 - Three images break only under a limit. `writes` writes a file outside the
   volume. `root` is root without owning `/data`, so it needs the capability to
   ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
+- `leaks` and `leaks2` keep one small file in the volume and write 3 MB outside, where
+  `large` and `large2` write only a small file. With `leaks` both write to the same new
+  folder. With `leaks2` the folder is in the image and the file names differ.
 - Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
