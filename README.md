@@ -59,6 +59,108 @@ Or with Go 1.27+. The module path is all lower case:
 go install github.com/phuoctmse/momus@latest
 ```
 
+## First run
+
+Pull both images first; momus does not do that. The image you run now comes first,
+then the one you want. `-write` stores something and `-read` prints it, in temporary
+volumes, never in yours. `momus` is the file you unpacked: put it in your `PATH`, or
+write `./momus`.
+
+PostgreSQL:
+
+```sh
+docker pull postgres:17
+docker pull postgres:18
+momus -e POSTGRES_PASSWORD=momus-only \
+  -ready 'pg_isready -h 127.0.0.1 -U postgres' \
+  -write "psql -U postgres -c 'create table if not exists momus(x int); insert into momus values (42)'" \
+  -read "psql -U postgres -Atc 'select x from momus'" \
+  postgres:17 postgres:18
+```
+
+Redis. `redis:8` has no `VOLUME`, so `-v` names the data folder. With `-e`,
+`redis-cli` fails when Redis answers with an error:
+
+```sh
+docker pull redis:7
+docker pull redis:8
+momus -v /data \
+  -ready 'redis-cli -e ping' \
+  -write 'redis-cli -e set momus 42' \
+  -read 'redis-cli -e get momus' \
+  redis:7 redis:8
+```
+
+In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
+`export MSYS_NO_PATHCONV=1` first, or it turns `/data` into a Windows path.
+
+A command of your own that needs `&&`, a pipe or a variable goes in `sh -c '...'`.
+Without it, `-write 'echo hi && redis-cli -e set momus 42'` only prints text: nothing
+is stored, and the checks can still end `ok`.
+
+### Read the result
+
+The Redis command finds no break, exit code `0`:
+
+```text
+ok     start           both start
+ok     data placement  both write to /data
+ok     recreate        data survives in both
+ok     old data        the new image reads data written by the old one
+-      health command  add -health with the command from your Compose file
+ok     ports           both listen on 6379
+ok     user            both run as uid 999
+ok     shutdown        both stop on their own with exit code 0
+
+No break found in 7 checks. This does not prove the swap is safe. Not checked: 1. (13.3s)
+```
+
+The PostgreSQL command finds a break in `start` and `old data`, exit code `1`:
+`postgres:18` does not start with a volume at `/var/lib/postgresql/data`, where
+`postgres:17` keeps its data.
+
+| Line | Means | What to do |
+| --- | --- | --- |
+| `ok` | The check ran and found no break. | Nothing. |
+| `note` | Something differs, but is not counted as a break. | Decide whether it matters to you. |
+| `-` | **Not checked.** It may still break. | Do what the reason says and run again. |
+| `BREAK` | The swap would break this. | Do not swap yet. Read the detail; the log of the new image often names the cause. |
+
+A `-` does not change the exit code, so look at `Not checked` before you trust a `0`.
+
+A new major version of a database often cannot use the old data as it is. Convert the
+data with the database's own tools, or go through a version between, as in the
+[example](#example). momus does not convert data, so the break stays until the new
+image can use the old data by itself.
+
+### In CI
+
+A step for GitHub Actions on `ubuntu-latest`. It fails when the checksum does not
+match and when momus exits with `1` or `2`:
+
+```yaml
+- name: compare the Redis images
+  env:
+    VERSION: 0.1.0
+    SHA256: aa60a0ec10546843ddbaf1f68a507f79234fb662b32eec47ae6dcebde5664924
+  run: |
+    archive="$RUNNER_TEMP/momus.tar.gz"
+    curl -fsSL -o "$archive" "https://github.com/phuoctmse/Momus/releases/download/v$VERSION/momus_${VERSION}_linux_amd64.tar.gz"
+    echo "$SHA256  $archive" | sha256sum --check
+    tar -xzf "$archive" -C "$RUNNER_TEMP" momus
+    docker pull redis:7
+    docker pull redis:8
+    "$RUNNER_TEMP/momus" -v /data \
+      -ready 'redis-cli -e ping' \
+      -write 'redis-cli -e set momus 42' \
+      -read 'redis-cli -e get momus' \
+      redis:7 redis:8
+```
+
+`SHA256` is the sum of that file in `checksums.txt` of the release. Change it
+together with `VERSION`. Read [Safety](#safety) before you run images from pull
+requests.
+
 ## Build and run
 
 Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
