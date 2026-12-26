@@ -31,9 +31,14 @@ code cannot show.
   so people who set none lose such data when they recreate the container. A default
   would hide that. The skips of `recreate` and `old data` name the flag instead, as
   long as it was not given.
-- Docker judges the host name, as it does for capabilities. It refuses one that is
-  too long when the container is created, so momus stops with Docker's message and
-  blames no image. An empty name counts as not given.
+- Docker judges the host name, as it does for capabilities. An empty one counts as
+  not given. From 29.7.0 on, Docker refuses one that is too long when the container is
+  created, so momus stops with Docker's message and blames no image. Before that the
+  container fails to start, tried with 29.6.2, and momus says that the old image does
+  not pass. The exit code is 2 either way.
+- The accepted limit of that: Docker accepts names that a service may not, such as
+  `mq 1` for RabbitMQ, and momus then says that the old image does not pass, with exit
+  code 2 and the name only in the log.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 

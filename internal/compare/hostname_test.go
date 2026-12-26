@@ -3,6 +3,7 @@ package compare
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,19 +72,26 @@ func TestSkipsMentionTheHostnameFlagUntilItIsGiven(t *testing.T) {
 
 	const advice = "; if it stores data under its host name, set one with -hostname"
 
-	for name, reason := range map[string]string{
-		checkRecreate: "the old image does not keep the -write data either",
-		checkOldData:  "the old image does not read the same from its own data either",
+	forgets := func(facts *Facts) { facts.ReadAgain = failed("no such file") }
+	staysDown := func(facts *Facts) { facts.Restarted = false }
+
+	for _, test := range []struct {
+		check, reason string
+		change        func(*Facts)
+	}{
+		{checkRecreate, "the old image does not keep the -write data either", forgets},
+		{checkOldData, "the old image does not read the same from its own data either", forgets},
+		{checkRecreate, "the old image does not restart on its own data either", staysDown},
+		{checkOldData, "the old image does not restart on its own data either", staysDown},
 	} {
-		for hostname, want := range map[string]string{"": reason + advice, "db1": reason} {
+		for hostname, detail := range map[string]string{"": test.reason + advice, "db1": test.reason} {
 			seen := healthy()
 			seen.options.Hostname = hostname
-			seen.oldFacts.ReadAgain = failed("no such file")
+			test.change(&seen.oldFacts)
 
-			for _, check := range seen.judge() {
-				if check.Name == name && (check.Status != Skip || check.Detail != want) {
-					t.Errorf("-hostname %q: got %+v, want a skip that says %q", hostname, check, want)
-				}
+			want := Check{test.check, Skip, detail}
+			if checks := seen.judge(); !slices.Contains(checks, want) {
+				t.Errorf("-hostname %q: want %+v in %+v", hostname, want, checks)
 			}
 		}
 	}

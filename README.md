@@ -128,7 +128,8 @@ has none. If neither has any, `-write` and `-read` need `-v`.
 Some images store their data under the container's host name. Docker gives every
 container a new one, so the data is not found again, and `recreate` and `old data` are
 skipped. If you set `hostname:` in your Compose file, or `docker run --hostname`, pass
-the same name with `-hostname`. Every container of both images then gets it.
+the same name with `-hostname`. Every container of both images then gets it. Without
+it, `recreate` says `DATA LOST` when only the new image stores its data this way.
 
 If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:

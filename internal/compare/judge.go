@@ -127,7 +127,8 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 	case len(options.Volumes) == 0:
 		return checkf(checkRecreate, Skip, "no volumes; name one with -v")
 	case !oldFacts.Restarted:
-		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either")
+		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either%s",
+			hostnameAdvice(options))
 	case !newFacts.Restarted:
 		return checkf(checkRecreate, Break, "after recreating the container, the new image %s", newFacts.RestartError)
 	case !oldFacts.Read.Ran:
@@ -232,7 +233,8 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options) Check 
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
 	case !oldFacts.Restarted:
-		return checkf(checkOldData, Skip, "the old image does not restart on its own data either")
+		return checkf(checkOldData, Skip, "the old image does not restart on its own data either%s",
+			hostnameAdvice(options))
 	case result.startError != "":
 		return checkf(checkOldData, Break, "on data written by the old image, the new image %s", result.startError)
 	case !result.read.Ran:
