@@ -276,9 +276,11 @@ code cannot show.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
 - `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
-  test does not depend on the speed of the machine. Without `-ready` that time is an
+  test hardly depends on the speed of the machine. Without `-ready` that time is an
   hour, so the image never gets there. With `-ready` it is twice the settle time, and
-  the command connects to the port, so momus waits as long as it takes.
+  the command connects to the port, so momus waits as long as it takes. One case does
+  depend on it: when only the new image is slow and there is no `-ready`, the old image
+  must open its port within the settle time. It does nothing slow before that.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
