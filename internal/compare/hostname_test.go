@@ -22,7 +22,7 @@ func (f *portReadingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request
 	f.creationRecorder.ServeHTTP(res, req)
 }
 
-func TestHostnameReachesEveryRunButNotThePortReaders(t *testing.T) {
+func TestHostnameReachesEveryRun(t *testing.T) {
 	fake := &portReadingDocker{}
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, fake))
 
