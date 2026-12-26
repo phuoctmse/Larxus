@@ -99,15 +99,23 @@ example, the old image itself does not start).
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
-| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image |
+| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
-| shutdown | the new image ignores the stop signal and is killed | |
+| shutdown | the new image ignores the stop signal and is killed | `-ready` or a `HEALTHCHECK` to be sure |
 
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
 
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed.
+
+Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
+a moment to start. Without either, momus only waits until the image stayed up for
+`-settle` (3 seconds by default), and that is a guess. The old image may then have no
+open port yet, or not handle the stop signal yet. `ports` or `shutdown` is skipped in
+that case and asks for `-ready`. When only the new image lacks the port or is killed,
+that is still a break, and the report says that the image may not have finished
+starting.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
@@ -153,16 +161,18 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
 - `ports` is skipped for images that are neither amd64 nor arm64.
+- An old image that never opens a port needs `-ready` or a `HEALTHCHECK` for a result
+  in `ports`.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
 
 ## What it has been tested on
 
-- Twenty-five small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-six small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read,
+  that all may read, one that starts slowly,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

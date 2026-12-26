@@ -38,6 +38,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
+- Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
+  an old image that may still be starting. When it has no open port, or is killed when
+  it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
+  a port that closed could be missed. A break of the new image says when that image
+  may not have finished starting.
 
 ## [0.1.0] - 2026-12-26
 

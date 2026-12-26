@@ -65,6 +65,23 @@ code cannot show.
   or staying up for the `-settle` time when there is nothing to ask.
 - It takes two passes in a row. Some images start a temporary server first, set
   it up, and then restart.
+- Staying up is only a guess: the image may still be setting up. It is decided for
+  each image on its own, because one can have a `HEALTHCHECK` and the other not.
+- After such a guess, an old image without an open port, or one that is killed when
+  it stops, proves nothing. There is nothing to compare with, so `ports` or
+  `shutdown` is skipped and asks for `-ready`, whatever the new image did. The two
+  checks used to say that neither image has a port, or that both ignore the stop
+  signal, and a port that closed was missed.
+- When only the new image lacks the port or is killed, that stays a break. The old
+  image did it in the same time, and a skip would hide a real fault. After a guess
+  the report adds that the new image may not have finished starting.
+- A longer `-settle` only moves the problem, because the time an image needs depends
+  on how busy the machine is.
+- The accepted limits of that: a new image that is only slower can still give a false
+  break. An old image that had opened only some of its ports when momus looked can
+  still hide that another one closed. An image that is stopped while it is setting up
+  may stop on its own then, but not once it runs. An old image that really has no port
+  needs `-ready` or a `HEALTHCHECK` for a result.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
@@ -258,6 +275,10 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
+  test does not depend on the speed of the machine. Without `-ready` that time is an
+  hour, so the image never gets there. With `-ready` it is twice the settle time, and
+  the command connects to the port, so momus waits as long as it takes.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to

@@ -19,6 +19,8 @@ const (
 
 const maxListedPlaces = 4
 
+const maybeNotStarted = ", but it may not have finished starting; add -ready to be sure"
+
 const (
 	kilobyte = 1 << 10
 	megabyte = 1 << 20
@@ -50,7 +52,7 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 		judgeRecreate(oldFacts, newFacts, options.Volumes),
 		judgeOldData(oldFacts, newFacts, result, options),
 		judgeHealth(oldFacts, newFacts),
-		judgePorts(oldFacts, newFacts),
+		judgePorts(oldFacts, newFacts, options),
 		judgeUser(oldFacts, newFacts),
 		judgeShutdown(oldFacts, newFacts, options),
 	}
@@ -303,9 +305,22 @@ func judgeHealth(oldFacts, newFacts Facts) Check {
 	}
 }
 
-func judgePorts(oldFacts, newFacts Facts) Check {
+func readinessHint(facts Facts, options Options) string {
+	if len(options.Ready) > 0 || facts.HasHealthcheck {
+		return ""
+	}
+
+	return maybeNotStarted
+}
+
+func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 	if reason := cmp.Or(oldFacts.PortsError, newFacts.PortsError); reason != "" {
 		return checkf(checkPorts, Skip, "%s", reason)
+	}
+
+	oldHint := readinessHint(oldFacts, options)
+	if len(oldFacts.Ports) == 0 && oldHint != "" {
+		return checkf(checkPorts, Skip, "the old image listens on no reachable port%s", oldHint)
 	}
 
 	closed := minus(oldFacts.Ports, newFacts.Ports)
@@ -313,7 +328,8 @@ func judgePorts(oldFacts, newFacts Facts) Check {
 
 	switch {
 	case len(closed) > 0:
-		return checkf(checkPorts, Break, "the new image no longer listens on %s", strings.Join(closed, ", "))
+		return checkf(checkPorts, Break, "the new image no longer listens on %s%s",
+			strings.Join(closed, ", "), readinessHint(newFacts, options))
 	case len(opened) > 0:
 		return checkf(checkPorts, Note, "the new image also listens on %s", strings.Join(opened, ", "))
 	case len(oldFacts.Ports) == 0:
@@ -338,11 +354,15 @@ func judgeUser(oldFacts, newFacts Facts) Check {
 }
 
 func judgeShutdown(oldFacts, newFacts Facts, options Options) Check {
+	oldHint := readinessHint(oldFacts, options)
+
 	switch {
+	case oldFacts.Killed && oldHint != "":
+		return checkf(checkShutdown, Skip, "the old image ignores the stop signal and gets killed%s", oldHint)
 	case newFacts.Killed && !oldFacts.Killed:
 		return checkf(checkShutdown, Break,
-			"the old image stops in %.1fs; the new one ignores the stop signal and is killed after %s",
-			oldFacts.StopTime.Seconds(), options.StopGrace)
+			"the old image stops in %.1fs; the new one ignores the stop signal and is killed after %s%s",
+			oldFacts.StopTime.Seconds(), options.StopGrace, readinessHint(newFacts, options))
 	case newFacts.Killed:
 		return checkf(checkShutdown, Note, "both ignore the stop signal and get killed")
 	case oldFacts.Killed:
