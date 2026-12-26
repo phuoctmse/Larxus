@@ -158,9 +158,16 @@ code cannot show.
 - A folder's time has whole seconds too. So a folder also counts as changed when a
   file in it is new or gone, or when its time is not older than that of the file. The
   file may then have been replaced, and the folder decides.
-- The accepted limits of that: a file that is written again with the same size, in
-  the second of its last write before the list, is missed. So is a write while the
-  list is made, when the file was not listed yet.
+- An overwrite with the same size shows only in the time. So momus waits 1.1 seconds
+  after a complete list before it runs the commands. What they write then has a later
+  second than everything in the list. The tenth is for Linux, which takes file times
+  from a clock that can be some milliseconds late.
+- The accepted limits of that: what the image writes on its own can be missed until
+  the commands start. That is a write with the same size in the second of the write
+  before it, or one to a file that was not listed yet.
+- The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
+  Desktop. Only the new image gets that time and the wait before momus reads its
+  ports. So a port that opens late can look different or stay hidden.
 - The image still runs while momus lists its files. When a file shrinks meanwhile,
   Docker's archive breaks off. momus tries three times. After that it does not know
   what was written, and `old data` is skipped unless it has a break or a note to show.

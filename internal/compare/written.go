@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/phuoctmse/momus/internal/engine"
 )
@@ -17,6 +18,7 @@ import (
 const (
 	minEntriesToGroup = 3
 	listingAttempts   = 3
+	pauseAfterListing = 1100 * time.Millisecond
 )
 
 type Tally struct {
@@ -31,6 +33,10 @@ type Stray struct {
 }
 
 func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) error {
+	if len(r.options.Volumes) == 0 {
+		return nil
+	}
+
 	container, err := r.docker.Inspect(ctx, id)
 	if err != nil {
 		return err
@@ -38,6 +44,10 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 
 	for range listingAttempts {
 		facts.FilesAtReady, err = r.volumeFiles(ctx, id, container.Mounts)
+		if err == nil {
+			return pause(ctx, pauseAfterListing)
+		}
+
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
 			return err
 		}
