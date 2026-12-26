@@ -78,7 +78,8 @@ momus -e POSTGRES_PASSWORD=momus-only \
   postgres:17 postgres:18
 ```
 
-Redis. `redis:8` has no `VOLUME`, so `-v` names the data folder. With `-e`,
+Redis. Without `-v`, momus takes the `VOLUME` of the old image. `redis:7` has `/data`,
+but `redis:8` has none, so between two `redis:8` images you need `-v`. With `-e`,
 `redis-cli` fails when Redis answers with an error:
 
 ```sh
@@ -94,9 +95,8 @@ momus -v /data \
 In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
 `export MSYS_NO_PATHCONV=1` first, or it turns `/data` into a Windows path.
 
-A command of your own that needs `&&`, a pipe or a variable goes in `sh -c '...'`.
-Without it, `-write 'echo hi && redis-cli -e set momus 42'` only prints text: nothing
-is stored, and the checks can still end `ok`.
+`-ready`, `-write` and `-read` run without a shell. A command with `&&`, a pipe or a
+variable does not do what it says there; put it in `sh -c '...'`.
 
 ### Read the result
 
@@ -123,15 +123,21 @@ The PostgreSQL command finds a break in `start` and `old data`, exit code `1`:
 | --- | --- | --- |
 | `ok` | The check ran and found no break. | Nothing. |
 | `note` | Something differs, but is not counted as a break. | Decide whether it matters to you. |
-| `-` | **Not checked.** It may still break. | Do what the reason says and run again. |
+| `-` | **Not checked.** It may still break. | If the reason names a flag, add it. If the new image did not stay up, fix the `BREAK` first. |
 | `BREAK` | The swap would break this. | Do not swap yet. Read the detail; the log of the new image often names the cause. |
 
 A `-` does not change the exit code, so look at `Not checked` before you trust a `0`.
 
-A new major version of a database often cannot use the old data as it is. Convert the
-data with the database's own tools, or go through a version between, as in the
-[example](#example). momus does not convert data, so the break stays until the new
-image can use the old data by itself.
+After a `BREAK`, look at which check broke:
+
+- `start` runs on an empty volume, so converting data does not help there:
+  `postgres:18` wants its volume at `/var/lib/postgresql`. Do not just add
+  `-v /var/lib/postgresql` to the command above: `postgres:17` keeps its data
+  elsewhere, so `recreate` and `old data` become `-` and the exit code is `0`.
+- `old data` means that the new image cannot use the old files. Convert them with the
+  database's own tools (for PostgreSQL `pg_upgrade`, or dump and restore) or, where
+  the database supports it, go through a version between, as in the
+  [example](#example). momus does not convert data, so `old data` stays a break.
 
 ### In CI
 
