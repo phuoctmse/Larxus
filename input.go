@@ -29,6 +29,8 @@ const (
 	minimumMemory = 6 * megabyte
 )
 
+const everyCheck = "all"
+
 type list []string
 
 func (l *list) String() string { return strings.Join(*l, ",") }
@@ -48,6 +50,7 @@ type input struct {
 	readOnly                   bool
 	capDrop                    list
 	memory                     int64
+	require                    list
 	asJSON                     bool
 	showVersion                bool
 }
@@ -83,6 +86,9 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 		"Linux `capability` to take from both images, such as NET_RAW, or ALL; repeatable")
 	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
 		in.setMemory)
+	flags.Var(&in.require, "require",
+		"`checks` that must run, separated by commas, such as 'recreate,old data', or all; when one was skipped "+
+			"and nothing broke, the exit code is 2; repeatable")
 	flags.BoolVar(&in.asJSON, "json", false, "print the report as JSON")
 	flags.BoolVar(&in.showVersion, "version", false, "print the version, commit and Go version, then exit")
 
@@ -206,4 +212,32 @@ func (in *input) addCommands(options *compare.Options) error {
 	}
 
 	return nil
+}
+
+func (in *input) requiredChecks() ([]string, error) {
+	if len(in.require) == 0 {
+		return nil, nil
+	}
+
+	valid := compare.CheckNames()
+	refuse := func(problem string) error {
+		return fmt.Errorf("-require: %s; valid names: %s, or %s", problem, strings.Join(valid, ", "), everyCheck)
+	}
+
+	var required []string
+
+	for part := range strings.SplitSeq(in.require.String(), ",") {
+		switch name := strings.TrimSpace(part); {
+		case name == "":
+			return nil, refuse("empty name")
+		case name == everyCheck:
+			required = append(required, valid...)
+		case slices.Contains(valid, name):
+			required = append(required, name)
+		default:
+			return nil, refuse(fmt.Sprintf("unknown check %q", name))
+		}
+	}
+
+	return required, nil
 }

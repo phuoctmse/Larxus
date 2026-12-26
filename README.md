@@ -87,8 +87,11 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `momus -version` prints the version, the commit and the Go version.
 
-Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
-example, the old image itself does not start).
+| Exit code | Meaning |
+| --- | --- |
+| `0` | nothing broke; checks may have been skipped |
+| `1` | something broke |
+| `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` was skipped |
 
 ## Checks
 
@@ -107,7 +110,15 @@ When the new image prints the lines of `-read` in another order, that is a note,
 a break.
 
 A check that could not run is printed as `-` with the reason. It is never
-counted as passed.
+counted as passed, but it does not change the exit code. In CI, name the checks
+that must run with `-require`, or `all`. When one of them was skipped and nothing
+broke, the exit code is `2`, and the last line names it:
+
+```sh
+momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
+```
+
+With `-json` that line goes to standard error. For `all`, give `-health` too.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is

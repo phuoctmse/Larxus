@@ -24,7 +24,8 @@ Usage:
   momus clean      remove what interrupted runs left behind
 
 Both images run at the same time, with temporary volumes and no network.
-Exit code: 0 nothing broke, 1 something broke, 2 could not compare.
+Exit code: 0 nothing broke, 1 something broke, 2 could not compare
+or a check named by -require was skipped.
 
 Flags:
 `
@@ -78,7 +79,12 @@ func (a app) run(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 
-	return a.compare(ctx, options, in.asJSON)
+	required, err := in.requiredChecks()
+	if err != nil {
+		return a.fail(err)
+	}
+
+	return a.compare(ctx, options, required, in.asJSON)
 }
 
 func (a app) fail(err error) int {
@@ -133,7 +139,7 @@ func (a app) clean(ctx context.Context) int {
 	return exitNothingBroke
 }
 
-func (a app) compare(ctx context.Context, options compare.Options, asJSON bool) int {
+func (a app) compare(ctx context.Context, options compare.Options, required []string, asJSON bool) int {
 	docker, err := engine.New(ctx)
 	if err != nil {
 		return a.fail(err)
@@ -150,19 +156,36 @@ func (a app) compare(ctx context.Context, options compare.Options, asJSON bool) 
 		return a.fail(err)
 	}
 
+	return a.report(report, required, asJSON)
+}
+
+func (a app) report(report compare.Report, required []string, asJSON bool) int {
+	skipped := strings.Join(report.Skipped(required), ", ")
+
 	if asJSON {
-		if err = a.printJSON(report); err != nil {
+		if err := a.printJSON(report); err != nil {
 			return a.fail(err)
 		}
 	} else {
 		a.printText(report)
 	}
 
-	if report.Count(compare.Break) > 0 {
-		return exitSomethingBroke
+	switch {
+	case skipped != "" && asJSON:
+		fmt.Fprintln(a.stderr, "momus: required but not checked:", skipped)
+	case skipped != "":
+		fmt.Fprintln(a.stdout, "Required but not checked:", skipped)
+	default:
 	}
 
-	return exitNothingBroke
+	switch {
+	case report.Count(compare.Break) > 0:
+		return exitSomethingBroke
+	case skipped != "":
+		return exitCouldNotCompare
+	default:
+		return exitNothingBroke
+	}
 }
 
 func (a app) printJSON(report compare.Report) error {
