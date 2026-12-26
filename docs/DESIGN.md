@@ -25,6 +25,15 @@ code cannot show.
   `ENTRYPOINT` can break under it, and the report should show that.
 - An empty `-command` counts as not given, like the other command flags. Docker
   cannot clear a `CMD` this way: it uses the image's own when it gets none.
+- `-hostname` goes to every container of the two images, also the one on the old
+  data. An image that stores its data under its host name finds it only then.
+- There is no fixed host name by default. Docker gives each new container another one,
+  so people who set none lose such data when they recreate the container. A default
+  would hide that. The skips of `recreate` and `old data` name the flag instead, as
+  long as it was not given.
+- Docker judges the host name, as it does for capabilities. It refuses one that is
+  too long when the container is created, so momus stops with Docker's message and
+  blames no image. An empty name counts as not given.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
@@ -116,6 +125,8 @@ code cannot show.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
+- It gets no `-hostname`. Docker refuses a host name for a container in the network of
+  another one.
 - The program runs as nobody, without capabilities, and gets no mounts.
 - It is about 270 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
@@ -263,6 +274,8 @@ code cannot show.
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `hostname` stores its data in a folder named after its host name. `base` does not, so
+  it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,

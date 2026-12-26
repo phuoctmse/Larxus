@@ -62,6 +62,7 @@ type Options struct {
 	Env          []string
 	Volumes      []string
 	User         string
+	Hostname     string
 	Command      []string
 	Ready        []string
 	Write, Read  []string

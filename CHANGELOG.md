@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `-hostname` sets the host name of every container of both images, for images that
+  store their data under it. `recreate` and `old data` were always skipped for them;
+  the skip now names the flag.
+
 ### Changed
 
 - `-write` runs two more times on the new image: on its own data after the
