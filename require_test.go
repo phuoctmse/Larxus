@@ -256,7 +256,7 @@ func serveIdleDocker(t *testing.T) string {
 	return "unix://" + socket
 }
 
-func TestRequireDecidesTheExitCodeOfAWholeRun(t *testing.T) {
+func TestRequireInAWholeRun(t *testing.T) {
 	t.Setenv("DOCKER_HOST", serveIdleDocker(t))
 
 	for _, test := range []struct {
@@ -272,16 +272,16 @@ func TestRequireDecidesTheExitCodeOfAWholeRun(t *testing.T) {
 			exitCouldNotCompare,
 		},
 	} {
-		var stdout, stderr bytes.Buffer
+		var stdout bytes.Buffer
 
 		args := slices.Concat([]string{"-settle", "0s"}, test.args, []string{"old", "new"})
-		code := app{stdout: &stdout, stderr: &stderr}.run(t.Context(), args)
+		code := app{stdout: &stdout, stderr: t.Output()}.run(t.Context(), args)
 		_, end, reported := strings.Cut(stdout.String(), "Not checked: ")
 		_, lastLine, _ := strings.Cut(end, "\n")
 
 		if code != test.code || !reported || lastLine != test.lastLine {
-			t.Errorf("%s: exit code %d, want %d; last line %q, want %q\n%s%s",
-				test.name, code, test.code, lastLine, test.lastLine, stdout.String(), stderr.String())
+			t.Errorf("%s: exit code %d, want %d; last line %q, want %q\n%s",
+				test.name, code, test.code, lastLine, test.lastLine, stdout.String())
 		}
 	}
 }
