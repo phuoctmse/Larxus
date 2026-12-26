@@ -240,6 +240,9 @@ code cannot show.
   the pipe or sends an empty message, and Go reads both as the end.
 - The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
   it, and `net/http` would then take its own deadline for a client that is gone.
+- That server waits for a client on an event of its own, whose low bit keeps the
+  result off Go's completion port. Without the event, the wait ends only when Go
+  takes the result off that port, which an idle Go program may not do for a while.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
