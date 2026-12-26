@@ -9,12 +9,12 @@ code cannot show.
   it, because then it is unclear where an image name ends and a command begins.
   It names the flag instead, also when only one image name came before it.
 - What comes after the images may hold a secret, such as the value of a late `-e`.
-  So only the names of flags that momus has are printed. An unknown one is not
-  repeated: `-pSECRET` would show the secret.
-- The word before the late flag is printed only when it can be an image name. In
-  `-e A=1 B=2 -json` it is a value that lacks its own `-e`.
-- The accepted limit of that: one word of a value without quotes, as in
-  `-e A=two words -json`, can look like an image name and is printed.
+  So only the names of flags that momus has are printed. An unknown one after the
+  images is not repeated: `-pSECRET` would show the secret.
+- The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
+  it is a password, and no pattern can tell that from an image name.
+- An unknown flag before the images is still printed, up to its `=`, so `-pSECRET`
+  is shown there. That message comes from Go's `flag` package.
 
 ## Running the two images
 

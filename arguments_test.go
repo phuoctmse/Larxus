@@ -24,30 +24,45 @@ func runWithoutDocker(t *testing.T, args ...string) (int, string) {
 func TestFlagAfterTheImagesIsNamed(t *testing.T) {
 	t.Parallel()
 
-	const problem = "momus: flags go before the image names: "
-
 	for _, test := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"redis:7", "redis:8", "-ready", "redis-cli ping"}, "-ready came after redis:8"},
-		{[]string{"-e", "A=b", "redis:7", "redis:8", "-ready", "redis-cli ping"}, "-ready came after redis:8"},
-		{[]string{"redis:7", "redis:8", "--read-only"}, "-read-only came after redis:8"},
-		{[]string{"redis:7", "redis:8", "-memory=64m", "-json"}, "-memory came after redis:8"},
-		{[]string{"redis:7", "-ready", "redis-cli ping", "redis:8"}, "-ready came after redis:7"},
-		{[]string{"redis:7", "-json"}, "-json came after redis:7"},
-		{[]string{"redis:7", "redis:8", "-h"}, "-h came after redis:8"},
-		{[]string{"redis:7", "redis:8", "--help"}, "-help came after redis:8"},
-		{[]string{"redis:7", "redis:8", "--", "-json"}, "-json came after redis:8"},
-		{
-			[]string{"localhost:5000/team/db:1.2", "db@sha256:0a1b", "-json"},
-			"-json came after db@sha256:0a1b",
-		},
-		{[]string{"localhost:5000/team/db:1.2", "-json"}, "-json came after localhost:5000/team/db:1.2"},
+		{[]string{"redis:7", "redis:8", "-ready", "redis-cli ping"}, "-ready"},
+		{[]string{"-e", "A=b", "redis:7", "redis:8", "-ready", "redis-cli ping"}, "-ready"},
+		{[]string{"redis:7", "redis:8", "--read-only"}, "-read-only"},
+		{[]string{"redis:7", "redis:8", "-memory=64m", "-json"}, "-memory"},
+		{[]string{"redis:7", "-ready", "redis-cli ping", "redis:8"}, "-ready"},
+		{[]string{"redis:7", "-json"}, "-json"},
+		{[]string{"redis:7", "redis:8", "-h"}, "-h"},
+		{[]string{"redis:7", "redis:8", "--help"}, "-help"},
+		{[]string{"redis:7", "redis:8", "--", "-json"}, "-json"},
 	} {
 		code, output := runWithoutDocker(t, test.args...)
-		if want := problem + test.want + "\n" + helpPointer; code != exitCouldNotCompare || output != want {
+
+		want := "momus: flags go before the image names: " + test.want + " came after them\n" + helpPointer
+		if code != exitCouldNotCompare || output != want {
 			t.Errorf("%q: exit code %d, output %q, want %q", test.args, code, output, want)
+		}
+	}
+}
+
+func TestWordBeforeTheLateFlagIsNotPrinted(t *testing.T) {
+	t.Parallel()
+
+	const secret = "hunter2"
+
+	for _, args := range [][]string{
+		{"-e", "PASSWORD", secret, "-json", "old", "new"},
+		{"-e", "PASSWORD=", secret, "-json", "old", "new"},
+		{"-e", "DSN", "user:" + secret + "@host:5432", "-json", "old", "new"},
+		{"-e", "PASSWORD=two", "words", secret, "-json", "old", "new"},
+	} {
+		code, output := runWithoutDocker(t, args...)
+
+		want := "momus: flags go before the image names: -json came after them\n" + helpPointer
+		if code != exitCouldNotCompare || output != want {
+			t.Errorf("%q: exit code %d, output %q, want %q", args, code, output, want)
 		}
 	}
 }
@@ -84,7 +99,7 @@ func TestUnknownLateFlagIsNotRepeated(t *testing.T) {
 
 	_, output := runWithoutDocker(t, "redis:7", "redis:8", "-redy", "redis-cli ping")
 
-	want := "momus: flags go before the image names: an unknown flag came after redis:8\n" + helpPointer
+	want := "momus: flags go before the image names: an unknown flag came after them\n" + helpPointer
 	if output != want {
 		t.Errorf("output %q, want %q", output, want)
 	}
