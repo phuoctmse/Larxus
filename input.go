@@ -48,6 +48,7 @@ type input struct {
 	readOnly                   bool
 	capDrop                    list
 	memory                     int64
+	failOnWarning              bool
 	asJSON                     bool
 	showVersion                bool
 }
@@ -83,6 +84,8 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 		"Linux `capability` to take from both images, such as NET_RAW, or ALL; repeatable")
 	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
 		in.setMemory)
+	flags.BoolVar(&in.failOnWarning, "fail-on-warning", false,
+		"count it as a break of old data when -read prints a warning that the old image did not print")
 	flags.BoolVar(&in.asJSON, "json", false, "print the report as JSON")
 	flags.BoolVar(&in.showVersion, "version", false, "print the version, commit and Go version, then exit")
 
@@ -130,6 +133,7 @@ func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 		Timeout: in.timeout, Settle: in.settle, StopGrace: in.stopGrace,
 		AllowNetwork: in.allowNetwork,
 		ReadOnly:     in.readOnly, CapDrop: in.capDrop, Memory: in.memory,
+		FailOnWarning: in.failOnWarning,
 	}
 
 	if err := in.addEnv(&options); err != nil {
@@ -146,6 +150,10 @@ func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 
 	if len(options.Write) > 0 && len(options.Read) == 0 {
 		return options, errors.New("-write needs -read, to see whether the data is still there")
+	}
+
+	if options.FailOnWarning && len(options.Read) == 0 {
+		return options, errors.New("-fail-on-warning needs -read, whose warnings it looks at")
 	}
 
 	return options, nil

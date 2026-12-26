@@ -172,6 +172,19 @@ code cannot show.
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
+- The accepted limit of that note: the new image may have damaged the data and only
+  warn. In the PostgreSQL case the new C library sorts text in another way, so an
+  index no longer fits its table. A `-read` that lists the table prints every line and
+  gets a note, while a lookup through the index misses rows. momus sees only the lines
+  that `-read` prints, so a `-read` that looks values up through the index finds more.
+- `-fail-on-warning` makes that note a break of `old data`. It is off by default,
+  because many warnings are harmless. It changes only the status: the comparison and
+  the text stay the same, and a note without a new warning stays a note. `recreate`
+  does not look at warnings, with or without it.
+- A warning is new when the standard error of `-read` differs from that of the old
+  image. A warning that both print, but with a time or an ID in it, counts as new too.
+- `-fail-on-warning` without `-read` is refused. It could never find anything, and a CI
+  job would look stricter than it is.
 - If the old image prints nothing either, the exit code of `-read` is all there is
   to compare.
 - Two versions often list the same things in another order. So the lines are

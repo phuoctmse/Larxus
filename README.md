@@ -106,6 +106,14 @@ example, the old image itself does not start).
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
 
+A warning that `-read` prints on standard error on the old data, and that the old
+image did not print, is a note too. With `-fail-on-warning` it is a break of
+`old data`, so the exit code is `1`:
+
+```sh
+momus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
+```
+
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed.
 
@@ -153,6 +161,9 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
 - `ports` is skipped for images that are neither amd64 nor arm64.
+- A new image can damage old data and only warn about it. `-read` checks only the
+  lines it prints, so a damaged index stays hidden when `-read` just lists the data.
+  A `-read` that looks each value up through the index finds more.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.

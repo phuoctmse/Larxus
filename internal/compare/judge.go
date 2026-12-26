@@ -190,6 +190,15 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 }
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
+	check := judgeUsingOldData(oldFacts, newFacts, result, options)
+	if options.FailOnWarning && check.Status == Note && result.read.newWarning(oldFacts.Read) != "" {
+		check.Status = Break
+	}
+
+	return check
+}
+
+func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
 	check := judgeReadingOldData(oldFacts, result)
 	if check.Status == Break || !result.ran || !oldFacts.Restarted {
 		return check

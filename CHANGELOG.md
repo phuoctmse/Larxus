@@ -4,6 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `-fail-on-warning` makes a new warning of `-read` on old data a break of `old data`,
+  with exit code 1. Without it, such a warning stays a note.
+
 ### Changed
 
 - `-write` runs two more times on the new image: on its own data after the

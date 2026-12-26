@@ -314,6 +314,30 @@ func TestWarningWhileReadingIsOnlyANote(t *testing.T) {
 	}
 }
 
+func TestNewWarningOnOldDataFailsOnlyWhenAsked(t *testing.T) {
+	options := compareOptions("base", "warns")
+	checkBreaks(t, options, nil, "")
+
+	options.FailOnWarning = true
+	checkBreaks(t, options, []string{oldData}, "but also prints: this value is old")
+
+	for _, image := range []string{"base", "rebuilt"} {
+		options.New = imageRef(image)
+
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if report.Count(compare.OK) != len(report.Checks) {
+			t.Errorf("%s: not every check is ok: %+v", image, report.Checks)
+		}
+	}
+
+	options.Old, options.New = imageRef("warns"), imageRef("warns")
+	checkBreaks(t, options, nil, "")
+}
+
 func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
 	options := compareOptions("base", "reversed")
 	options.Write = []string{app, "put", "first\nsecond\nthird"}
