@@ -106,6 +106,8 @@ type ImageConfig struct {
 
 type Image struct {
 	ID           string      `json:"Id"`
+	RepoDigests  []string    `json:"RepoDigests"`
+	Identity     *Identity   `json:"Identity"`
 	Architecture string      `json:"Architecture"`
 	Config       ImageConfig `json:"Config"`
 }
@@ -206,13 +208,8 @@ type HostConfig struct {
 	Memory int64 `json:"Memory"`
 }
 
-type ContainerConfig struct {
-	Image string `json:"Image"`
-}
-
 type Container struct {
 	ID         string           `json:"Id"`
-	Config     ContainerConfig  `json:"Config"`
 	State      ContainerState   `json:"State"`
 	Mounts     []ContainerMount `json:"Mounts"`
 	HostConfig HostConfig       `json:"HostConfig"`

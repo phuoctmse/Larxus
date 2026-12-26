@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The report says which momus, which Docker and which images were used: the version
+  and commit of momus, the Docker version, and the ID and repository digest of each
+  image. `-json` has the new fields `momus`, `dockerVersion`, `oldImage` and
+  `newImage`.
+
 ### Changed
 
 - `-write` runs two more times on the new image: on its own data after the
@@ -13,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Every container of a run uses the image that its tag named at the start. When a tag
+  moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.

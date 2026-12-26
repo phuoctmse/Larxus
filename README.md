@@ -87,6 +87,11 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `momus -version` prints the version, the commit and the Go version.
 
+Every report names the momus version and commit, the Docker version, and the ID of
+each image that ran, with its repository digest if it came from a registry. The
+text shortens IDs and digests; `-json` has them in full, so keep that one if you
+want to repeat a run later.
+
 Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
 example, the old image itself does not start).
 

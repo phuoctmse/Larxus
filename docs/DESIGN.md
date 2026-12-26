@@ -28,6 +28,25 @@ code cannot show.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
+## Which images and versions were used
+
+- A tag can move during a run. momus looks up each image once and creates every
+  container from the ID it got, so the reported ID is the one that ran. Messages
+  still use the name that was typed.
+- Docker's containerd image store lists a digest for every image, also for one that
+  was only built here. That digest is the image's own ID. momus reports it only when
+  Docker says that the image was pulled from that repository or pushed to it.
+- Docker says so from API version 1.53 on. With an older one that uses this store,
+  the digest is left out. The ID is then the same hash, so only the name of the
+  repository is lost.
+- When an image is in several repositories, the digest is of the one that was typed,
+  or else of the first one.
+- When Docker does not tell its version, the report says so, and the run goes on.
+  The version changes no check.
+- What is not known is left out of `-json`.
+- The text shows 12 digits of a hash, as Docker does. `...` after a digest says that
+  it is cut, because Docker cannot pull by such a short one.
+
 ## Limits
 
 - `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.

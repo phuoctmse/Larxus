@@ -101,14 +101,14 @@ func hasHealthcheck(config engine.ImageConfig) bool {
 }
 
 func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, facts *Facts) error {
-	id, err := r.create(ctx, name, side.image, side.volumes)
+	id, err := r.create(ctx, name, side.id, side.volumes)
 	if err != nil {
 		return err
 	}
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	start, err := r.startUntilReady(ctx, id)
+	start, err := r.startUntilReady(ctx, id, side.image)
 	if err != nil {
 		return err
 	}
@@ -147,12 +147,12 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 }
 
 func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, facts *Facts) error {
-	id, err := r.create(ctx, name, side.image, side.volumes)
+	id, err := r.create(ctx, name, side.id, side.volumes)
 	if err != nil {
 		return err
 	}
 
-	start, err := r.startUntilReady(ctx, id)
+	start, err := r.startUntilReady(ctx, id, side.image)
 	if err != nil {
 		return err
 	}
@@ -195,14 +195,14 @@ func (r *runner) exitedAfterReady(ctx context.Context, container engine.Containe
 		container.State.ExitCode, r.logTail(ctx, container.ID))
 }
 
-func (r *runner) create(ctx context.Context, name, image string, volumes map[string]string) (string, error) {
+func (r *runner) create(ctx context.Context, name, imageID string, volumes map[string]string) (string, error) {
 	network := "none"
 	if r.options.AllowNetwork {
 		network = "bridge"
 	}
 
 	spec := engine.Spec{
-		Name: name, Image: image, User: r.options.User, Network: network,
+		Name: name, Image: imageID, User: r.options.User, Network: network,
 		Env: r.options.Env, Command: r.options.Command,
 		ReadOnly: r.options.ReadOnly, CapDrop: r.options.CapDrop, Memory: r.options.Memory,
 	}
@@ -223,7 +223,7 @@ type startup struct {
 	took    time.Duration
 }
 
-func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error) {
+func (r *runner) startUntilReady(ctx context.Context, id, image string) (startup, error) {
 	if err := r.docker.Start(ctx, id); err != nil {
 		if ctx.Err() != nil {
 			return startup{}, ctx.Err()
@@ -233,16 +233,16 @@ func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error
 	}
 
 	started := time.Now()
-	failure, err := r.waitUntilReady(ctx, id)
+	failure, err := r.waitUntilReady(ctx, id, image)
 
 	return startup{failure, time.Since(started)}, err
 }
 
-func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) {
+func (r *runner) waitUntilReady(ctx context.Context, id, image string) (string, error) {
 	started, passes := time.Now(), 0
 
 	for {
-		answer, err := r.askReadiness(ctx, id, started)
+		answer, err := r.askReadiness(ctx, id, image, started)
 		if err != nil || answer.failure != "" {
 			return answer.failure, err
 		}
@@ -282,7 +282,7 @@ type readiness struct {
 	failure string
 }
 
-func (r *runner) askReadiness(ctx context.Context, id string, started time.Time) (readiness, error) {
+func (r *runner) askReadiness(ctx context.Context, id, image string, started time.Time) (readiness, error) {
 	container, err := r.docker.Inspect(ctx, id)
 	if err != nil {
 		return readiness{}, err
@@ -294,7 +294,7 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	case !state.Running:
 		return readiness{failure: fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))}, nil
 	case len(r.options.Ready) > 0:
-		return r.askReadyCommand(ctx, id, container.Config.Image)
+		return r.askReadyCommand(ctx, id, image)
 	case state.Health != nil:
 		return readiness{
 			ready:  state.Health.Status == "healthy",

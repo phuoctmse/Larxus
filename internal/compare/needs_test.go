@@ -1,7 +1,6 @@
 package compare
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -48,12 +47,11 @@ func (f *dockerWithoutCommand) ServeHTTP(res http.ResponseWriter, req *http.Requ
 	default:
 	}
 
-	answer := engine.Container{
-		ID: id, State: engine.ContainerState{Running: true}, Config: engine.ContainerConfig{Image: id},
+	if strings.Contains(req.URL.Path, "/images/") {
+		id = "sha256:" + id
 	}
-	if err := json.NewEncoder(res).Encode(answer); err != nil {
-		http.Error(res, err.Error(), http.StatusInternalServerError)
-	}
+
+	reply(res, engine.Container{ID: id, State: engine.ContainerState{Running: true}})
 }
 
 func TestMissingReadyCommandStopsTheRun(t *testing.T) {
