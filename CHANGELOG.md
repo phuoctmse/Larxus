@@ -39,6 +39,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
 
+### Security
+
+- The password inside a URL is hidden as it was written, decoded and in the usual
+  encodings, also when Go cannot parse the URL. With `%20`, lower-case hex such as
+  `%2f` or a bare `%` in the password, an image that printed the URL with another
+  database name made the report show the password. 0.1.0 has this problem too.
+- Every password is hidden when a value holds more than one URL.
+- A value from `-e` is also hidden when an image prints it URL-encoded.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

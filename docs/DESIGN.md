@@ -212,12 +212,27 @@ code cannot show.
   the variable's name looks sensitive. Hiding every `1` would make the report
   unreadable.
 - The password inside a URL is hidden on its own too, both as written and
-  decoded.
+  decoded. An image often prints the URL with another database name, so the whole
+  value is not there.
+- That password is taken from the text and not from `url.Parse`. The parser returns
+  only the decoded password, and nothing at all for a URL that it refuses, such as
+  one with `100%secret`. The image may accept that URL and print it.
+- Programs encode differently: `%2f` or `%2F`, `%20` or `+`, and some leave `/` or
+  `@` as it is. So a hidden value is compared with the text byte by byte, and each
+  byte may be there as it is or as `%` with its hex code. This also hides a plain
+  password that the image puts into a URL.
+- An `@` or `/` that should have been encoded makes the end of the password unclear,
+  and so does a list of hosts that each have a password. momus then hides every
+  reading. This can hide a host name too, which is better than to show a
+  password. A reading that ends early and is under four characters is left out:
+  `P@ssw0rd` would hide every `P`.
+- A URL in a list ends where a separator and another `scheme://` follow.
 - Each line of a value with several lines, such as a private key, is hidden on its
   own too. Logs and output are cut to a few lines before they reach the masker,
   so the whole value may not be there. Lines under four characters stay visible.
 - Longer values are replaced first, so a value that contains another one is
-  hidden whole.
+  hidden whole. Their decoded length counts. Otherwise the encoded first part of a
+  password could come before the whole password, and the rest would stay visible.
 
 ## Docker API
 
