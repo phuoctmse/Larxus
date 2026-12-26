@@ -29,6 +29,33 @@ func TestSplit(t *testing.T) {
 	}
 }
 
+func TestSplitAcceptsOperatorsThatNoShellWouldRead(t *testing.T) {
+	t.Parallel()
+
+	for command, want := range map[string][]string{
+		`sh -c 'a && b'`:          {"sh", "-c", "a && b"},
+		`sh -c "a | b > c"`:       {"sh", "-c", "a | b > c"},
+		`grep '|' "&&" x`:         {"grep", "|", "&&", "x"},
+		`find / -exec ls {} \;`:   {"find", "/", "-exec", "ls", "{}", ";"},
+		`a \&& 2\>&1 '>'> ""`:     {"a", "&&", "2>&1", ">>", ""},
+		`a&&b x; http://h/?a&b=1`: {"a&&b", "x;", "http://h/?a&b=1"},
+	} {
+		if got, err := Split(command); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Split(%q) = %q, %v, want %q", command, got, err, want)
+		}
+	}
+}
+
+func TestSplitRefusesAnUnquotedOperator(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{`a '|' && b`, `a \; ; b`, `"a" | b`, "a\n&&\nb", "&& a", "a &"} {
+		if got, err := Split(command); err == nil {
+			t.Errorf("Split(%q) = %q, want an error", command, got)
+		}
+	}
+}
+
 func TestCheckVolumeRefusesRealData(t *testing.T) {
 	t.Parallel()
 

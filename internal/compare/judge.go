@@ -136,7 +136,8 @@ func judgeRecreate(oldFacts, newFacts Facts, volumes []string) Check {
 	case !oldFacts.keepsData():
 		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either")
 	default:
-		return judgeKeptData(oldFacts, newFacts)
+		return judgeKeptData(oldFacts, newFacts).
+			notingEmptyAnswers(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
 	}
 }
 
@@ -150,7 +151,7 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 			firstLine(newFacts.Write.Output))
 	case !newFacts.Read.OK:
 		return checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
-			firstLine(newFacts.Read.Output))
+			said(newFacts.Read))
 	case !newFacts.keepsData():
 		return checkf(checkRecreate, Break,
 			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(newFacts.ReadAgain))
@@ -190,6 +191,10 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 }
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
+	return judgeUsingOldData(oldFacts, newFacts, result, options).notingEmptyAnswers(oldFacts.Read, result.read)
+}
+
+func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
 	check := judgeReadingOldData(oldFacts, result)
 	if check.Status == Break || !result.ran || !oldFacts.Restarted {
 		return check

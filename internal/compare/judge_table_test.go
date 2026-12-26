@@ -342,6 +342,79 @@ func TestJudgeKeptData(t *testing.T) {
 	})
 }
 
+func TestJudgeSaysWhenReadPrintedNothing(t *testing.T) {
+	t.Parallel()
+
+	const added = "; -read printed nothing, so only its exit code was compared"
+
+	expectCases(t, checkRecreate, whenAllRead("", []judgeCase{
+		{"both print nothing", func(*situation) {}, OK, "data survives in both" + added},
+		{"the read command fails without a word", func(seen *situation) {
+			seen.newFacts.Read = failed("")
+		}, Break, "the -read command fails on the new image: no output" + added},
+	}))
+
+	expectCases(t, checkOldData, whenAllRead("", []judgeCase{
+		{"both print nothing", func(*situation) {}, OK, "the new image reads data written by the old one" + added},
+		{"the new image does not stop", func(seen *situation) {
+			seen.result.ending = Ending{Killed: true}
+		}, Note, "on its own data it stops in 0.5s" + added},
+		{"the read command fails without a word", func(seen *situation) {
+			seen.result.read = failed("")
+		}, Break, "does not see data written by the old one (no output)" + added},
+	}))
+}
+
+func TestJudgeDoesNotSayThatOnlyTheExitCodeWasCompared(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name   string
+		output string
+		change func(seen *situation)
+	}{
+		{"both print the data", "42", func(*situation) {}},
+		{"the old image answers on standard error", "", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+			seen.result.read = onlyWarned("42")
+		}},
+		{"only the new image prints something", "", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("0"), answered("0")
+			seen.result.read = answered("0")
+		}},
+		{"the new image prints something after the restart", "", func(seen *situation) {
+			seen.newFacts.ReadAgain = answered("0")
+			seen.result.read = answered("0")
+		}},
+		{"only the new image prints nothing", "42", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(""), answered("")
+			seen.result.read = answered("")
+		}},
+		{"the checks are skipped", "", func(seen *situation) {
+			seen.newFacts.Read, seen.result.read = missing(), missing()
+		}},
+		{"there was no read command", "", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = Probe{}, Probe{}
+			seen.newFacts.Read, seen.newFacts.ReadAgain = Probe{}, Probe{}
+			seen.result.read = Probe{}
+		}},
+		{"the new image does not start again", "", func(seen *situation) {
+			seen.newFacts.Restarted, seen.newFacts.ReadAgain = false, Probe{}
+			seen.result = upgrade{ran: true, startError: "exited"}
+		}},
+	} {
+		seen := healthy()
+		whenAllRead(test.output, []judgeCase{{change: test.change}})[0].change(&seen)
+
+		for _, check := range seen.judge() {
+			if strings.Contains(check.Detail, "exit code was compared") {
+				t.Errorf("%s: %+v", test.name, check)
+			}
+		}
+	}
+}
+
 func TestJudgeDataFromTheOldImage(t *testing.T) {
 	t.Parallel()
 

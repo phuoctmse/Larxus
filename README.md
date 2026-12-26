@@ -119,6 +119,11 @@ have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise momus stops with exit
 code 2.
 
+A shell operator such as `&&`, `|` or `>` as a word of its own is refused with exit
+code 2 in `-command`, `-ready`, `-write` and `-read`. If the images have a shell, write
+`-write "sh -c 'first && second'"`. Quoted or escaped, as in `find ... \;`, it is passed
+on as an argument.
+
 The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 

@@ -44,6 +44,20 @@ func (p Probe) rearranged(first Probe) string {
 	}
 }
 
+func (c Check) notingEmptyAnswers(answers ...Probe) Check {
+	for _, answer := range answers {
+		if !answer.Ran || answer.Output != "" {
+			return c
+		}
+	}
+
+	if c.Status != Skip {
+		c.Detail += "; -read printed nothing, so only its exit code was compared"
+	}
+
+	return c
+}
+
 func (p Probe) newWarning(first Probe) string {
 	if p.Stderr == first.Stderr || (p.Stdout == "" && first.Stdout == "") {
 		return ""

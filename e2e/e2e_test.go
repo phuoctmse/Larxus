@@ -334,6 +334,28 @@ func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
 	}
 }
 
+func TestSaysWhenReadPrintedNothing(t *testing.T) {
+	const added = "; -read printed nothing, so only its exit code was compared"
+
+	options := compareOptions("base", "rebuilt")
+	options.Write = []string{app, "put", ""}
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+
+	for _, check := range report.Checks {
+		if want := check.Name == recreate || check.Name == oldData; strings.HasSuffix(check.Detail, added) != want {
+			t.Errorf("says that only the exit code was compared = %t, want %t: %+v", !want, want, check)
+		}
+	}
+}
+
 func TestFindsAMissingLine(t *testing.T) {
 	options := compareOptions("base", "drops")
 	options.Write = []string{app, "put", "first\nsecond\nthird"}
