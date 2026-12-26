@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -27,16 +28,16 @@ func TestCheckNamesAreTheOnesInTheReport(t *testing.T) {
 	}
 }
 
-func TestSkippedNamesOnlyTheAskedChecks(t *testing.T) {
+func TestUncheckedNamesOnlyTheAskedChecks(t *testing.T) {
 	t.Parallel()
 
 	report := Report{Checks: []Check{
-		{checkStart, OK, ""},
-		{checkRecreate, Skip, ""},
-		{checkOldData, Skip, ""},
-		{checkHealth, Skip, ""},
-		{checkPorts, Note, ""},
-		{checkShutdown, Break, ""},
+		{Name: checkStart, Status: OK},
+		{Name: checkRecreate, Status: Skip},
+		{Name: checkOldData, Status: Skip},
+		{Name: checkHealth, Status: Skip},
+		{Name: checkPorts, Status: Note},
+		{Name: checkShutdown, Status: Break},
 	}}
 
 	for _, test := range []struct {
@@ -52,8 +53,64 @@ func TestSkippedNamesOnlyTheAskedChecks(t *testing.T) {
 		},
 		{"asked twice", []string{checkHealth, checkHealth}, []string{checkHealth}},
 	} {
-		if got := report.Skipped(test.asked); !slices.Equal(got, test.want) {
+		if got := report.Unchecked(test.asked); !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
 		}
+	}
+}
+
+func TestANoteWithoutTheCheckItselfIsUnchecked(t *testing.T) {
+	t.Parallel()
+
+	elsewhere := []Stray{{Path: "/var/db", Tally: wrote(2)}}
+
+	for _, test := range []struct {
+		name   string
+		change func(seen *situation)
+		status Status
+		want   []string
+	}{
+		{"everything ran", func(*situation) {}, OK, nil},
+		{"the built-in health check is gone and no command ran", func(seen *situation) {
+			seen.oldFacts.Health, seen.newFacts.Health = Probe{}, Probe{}
+			seen.oldFacts.HasHealthcheck = true
+		}, Note, []string{checkHealth}},
+		{"the built-in health check is gone, but the command ran", func(seen *situation) {
+			seen.oldFacts.HasHealthcheck = true
+		}, OK, nil},
+		{"the old image wrote to no volume, the new one elsewhere", func(seen *situation) {
+			seen.oldFacts.Volumes = nil
+			seen.newFacts.Strays = elsewhere
+		}, Note, []string{checkPlacement}},
+		{"both wrote to the volume, the new one also elsewhere", func(seen *situation) {
+			seen.newFacts.Strays = elsewhere
+		}, Note, nil},
+		{"the old image wrote to one of two volumes, the new one also elsewhere", func(seen *situation) {
+			seen.options.Volumes = []string{"/data", "/more"}
+			seen.newFacts.Strays = elsewhere
+		}, Note, nil},
+	} {
+		seen := healthy()
+		test.change(&seen)
+
+		report := Report{Checks: seen.judge()}
+		if got := report.Unchecked(CheckNames()); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
+		}
+
+		if report.Count(Skip) > 0 || (report.Count(Note) > 0) != (test.status == Note) {
+			t.Errorf("%s: want no skip and the status %s: %+v", test.name, test.status, report.Checks)
+		}
+	}
+}
+
+func TestUncheckedDoesNotShowInTheJSON(t *testing.T) {
+	t.Parallel()
+
+	const want = `{"name":"health command","status":"note","detail":"none"}`
+
+	got, err := json.Marshal(Check{Name: checkHealth, Status: Note, Detail: "none", Unchecked: true})
+	if err != nil || string(got) != want {
+		t.Errorf("got %s (%v), want %s", got, err, want)
 	}
 }

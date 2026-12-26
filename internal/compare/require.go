@@ -8,11 +8,11 @@ func CheckNames() []string {
 	}
 }
 
-func (r Report) Skipped(asked []string) []string {
+func (r Report) Unchecked(asked []string) []string {
 	var names []string
 
 	for _, check := range r.Checks {
-		if check.Status == Skip && slices.Contains(asked, check.Name) {
+		if (check.Status == Skip || check.Unchecked) && slices.Contains(asked, check.Name) {
 			names = append(names, check.Name)
 		}
 	}

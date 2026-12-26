@@ -87,7 +87,7 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
 		in.setMemory)
 	flags.Var(&in.require, "require",
-		"`checks` that must run, separated by commas, such as 'recreate,old data', or all; when one was skipped "+
+		"`checks` that must run, separated by commas, such as 'recreate,old data', or all; when one did not run "+
 			"and nothing broke, the exit code is 2; repeatable")
 	flags.BoolVar(&in.asJSON, "json", false, "print the report as JSON")
 	flags.BoolVar(&in.showVersion, "version", false, "print the version, commit and Go version, then exit")
@@ -235,7 +235,7 @@ func (in *input) requiredChecks() ([]string, error) {
 		case slices.Contains(valid, name):
 			required = append(required, name)
 		default:
-			return nil, refuse(fmt.Sprintf("unknown check %q", name))
+			return nil, refuse("unknown name")
 		}
 	}
 

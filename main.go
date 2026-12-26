@@ -25,7 +25,7 @@ Usage:
 
 Both images run at the same time, with temporary volumes and no network.
 Exit code: 0 nothing broke, 1 something broke, 2 could not compare
-or a check named by -require was skipped.
+or a check named by -require did not run.
 
 Flags:
 `
@@ -160,7 +160,7 @@ func (a app) compare(ctx context.Context, options compare.Options, required []st
 }
 
 func (a app) report(report compare.Report, required []string, asJSON bool) int {
-	skipped := strings.Join(report.Skipped(required), ", ")
+	unchecked := strings.Join(report.Unchecked(required), ", ")
 
 	if asJSON {
 		if err := a.printJSON(report); err != nil {
@@ -171,17 +171,17 @@ func (a app) report(report compare.Report, required []string, asJSON bool) int {
 	}
 
 	switch {
-	case skipped != "" && asJSON:
-		fmt.Fprintln(a.stderr, "momus: required but not checked:", skipped)
-	case skipped != "":
-		fmt.Fprintln(a.stdout, "Required but not checked:", skipped)
+	case unchecked != "" && asJSON:
+		fmt.Fprintln(a.stderr, "momus: required but not checked:", unchecked)
+	case unchecked != "":
+		fmt.Fprintln(a.stdout, "Required but not checked:", unchecked)
 	default:
 	}
 
 	switch {
 	case report.Count(compare.Break) > 0:
 		return exitSomethingBroke
-	case skipped != "":
+	case unchecked != "":
 		return exitCouldNotCompare
 	default:
 		return exitNothingBroke

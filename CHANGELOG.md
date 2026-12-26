@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `-require` names the checks that must run, such as `-require 'recreate,old data'`,
-  or `all`. When one of them was skipped and nothing broke, the exit code is 2, not 0,
+  or `all`. When one of them did not run and nothing broke, the exit code is 2, not 0,
   and the last line names it.
 
 ### Changed
