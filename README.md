@@ -118,8 +118,10 @@ broke, the exit code is `2`, and the last line names it:
 momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
-With `-json` that line goes to standard error. `all` needs at least `-write`, `-read`,
-`-health` and a volume: a `VOLUME` of an image or `-v`.
+With `-json` that line goes to standard error. `all` asks for `-health`, `-read` and a
+volume: a `VOLUME` of an image or `-v`. Give `-write` too. momus may not notice that it
+is missing: when `-read` prints nothing on both images, `recreate` and `old data` can
+still be ok.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
