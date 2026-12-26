@@ -3,7 +3,9 @@ package compare
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path"
 	"slices"
@@ -12,7 +14,10 @@ import (
 	"github.com/phuoctmse/momus/internal/engine"
 )
 
-const minEntriesToGroup = 3
+const (
+	minEntriesToGroup = 3
+	listingAttempts   = 3
+)
 
 type Tally struct {
 	Files int
@@ -23,6 +28,24 @@ type Stray struct {
 	Tally
 
 	Path string
+}
+
+func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) error {
+	container, err := r.docker.Inspect(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	for range listingAttempts {
+		facts.FilesAtReady, err = r.volumeFiles(ctx, id, container.Mounts)
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			return err
+		}
+	}
+
+	facts.FilesError = "its files kept changing while momus listed them"
+
+	return nil
 }
 
 func (r *runner) findWrittenData(

@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	ownerOnly     = 0o600
-	readableByAll = 0o644
-	writableByAll = 0o777
-	hungryMemory  = 128 << 20
-	pollInterval  = 10 * time.Millisecond
+	ownerOnly       = 0o600
+	readableByAll   = 0o644
+	changeableByAll = 0o666
+	writableByAll   = 0o777
+	hungryMemory    = 128 << 20
+	pollInterval    = 10 * time.Millisecond
 )
 
 func main() {
@@ -132,7 +133,31 @@ func failOnceStored(file string) error {
 	}
 }
 
+func prepareOnce(folder string) error {
+	value := filepath.Join(folder, "value")
+	if _, err := os.Stat(value); err == nil {
+		return nil
+	}
+
+	nextSecond := time.Now().Truncate(time.Second).Add(time.Second)
+	time.Sleep(time.Until(nextSecond.Add(pollInterval)))
+
+	if err := os.WriteFile(filepath.Join(folder, "conf"), nil, readableByAll); err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(value, nil, ownerOnly); err != nil {
+		return err
+	}
+
+	return os.Chmod(value, changeableByAll)
+}
+
 func prepare(folder string) error {
+	if os.Getenv("ONCE") != "" {
+		return prepareOnce(folder)
+	}
+
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
 			return err

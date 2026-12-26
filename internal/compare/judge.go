@@ -214,8 +214,17 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 			"the new image reads data written by the old one, but did not stop on it and was killed after %s; "+
 				"on its own data it stops in %.1fs", options.StopGrace, newFacts.StopTime.Seconds())
 	default:
+		return skipUnknownWrites(check, newFacts)
+	}
+}
+
+func skipUnknownWrites(check Check, newFacts Facts) Check {
+	if check.Status == Note || newFacts.FilesError == "" || !newFacts.runsWithoutRoot() {
 		return check
 	}
+
+	return checkf(checkOldData, Skip, "%s; whether it can write there is not known: %s",
+		check.Detail, newFacts.FilesError)
 }
 
 func judgeReadingOldData(oldFacts Facts, result upgrade) Check {

@@ -315,8 +315,8 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 		return result, err
 	}
 
-	start, err := r.startUntilReady(ctx, id)
-	if result.startError = start.failure; err != nil || start.failure != "" {
+	result.startError, err = r.startUntilReady(ctx, id)
+	if err != nil || result.startError != "" {
 		return result, err
 	}
 

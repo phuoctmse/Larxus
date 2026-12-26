@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -47,9 +48,11 @@ func TestJudgeWritingToOldData(t *testing.T) {
 			seen.result.files["/data/value"] = fileOf(1, 0o664, 1)
 		}, OK, reads},
 		{"changed in place", func(seen *situation) {
+			seen.newFacts.FilesAtReady["/data/value"] = fileOf(999, 0o644, readyAt-1)
 			seen.newFacts.Files["/data"] = folderOf(999, 0o755, readyAt-1)
 		}, Break, "cannot write to /data/value (uid 1, mode 0644)"},
 		{"written only before it was ready", func(seen *situation) {
+			seen.newFacts.FilesAtReady["/data/value"] = fileOf(999, 0o644, readyAt-1)
 			seen.newFacts.Files["/data/value"] = fileOf(999, 0o644, readyAt-1)
 		}, OK, reads},
 		{"written by another user of the container", func(seen *situation) {
@@ -64,6 +67,7 @@ func TestJudgeWritingToOldData(t *testing.T) {
 
 	for i, test := range cases {
 		cases[i].change = func(seen *situation) {
+			seen.newFacts.FilesAtReady = map[string]engine.File{"/data": folderOf(999, 0o755, readyAt-1)}
 			seen.newFacts.Files = map[string]engine.File{
 				"/data": folderOf(999, 0o755, readyAt), "/data/value": fileOf(999, 0o644, readyAt),
 			}
@@ -76,6 +80,97 @@ func TestJudgeWritingToOldData(t *testing.T) {
 	}
 
 	expectCases(t, checkOldData, cases)
+}
+
+func TestJudgeWritingInTheSecondOfReady(t *testing.T) {
+	t.Parallel()
+
+	const reads = "the new image reads data written by the old one"
+
+	grown := fileOf(999, 0o644, readyAt)
+	grown.Bytes = 2
+
+	open := folderOf(1, 0o777, 1)
+
+	cases := []judgeCase{
+		{"before it was ready", func(*situation) {}, OK, reads},
+		{"a new file after it was ready", func(seen *situation) {
+			delete(seen.newFacts.FilesAtReady, "/data/value")
+		}, Break, "cannot write to /data (uid 1, mode 0755)"},
+		{"another size after it was ready", func(seen *situation) {
+			seen.newFacts.Files["/data/value"] = grown
+		}, Break, "cannot write to /data (uid 1, mode 0755)"},
+		{"a new file in a folder open to others", func(seen *situation) {
+			delete(seen.newFacts.FilesAtReady, "/data/value")
+			seen.result.files["/data"] = open
+		}, OK, reads},
+		{"perhaps replaced, in a folder open to others", func(seen *situation) {
+			seen.newFacts.Files["/data/value"] = grown
+			seen.result.files["/data"] = open
+		}, OK, reads},
+		{"next to a new file, in a folder open to others", func(seen *situation) {
+			seen.newFacts.Files["/data/value"] = fileOf(999, 0o644, readyAt+1)
+			seen.newFacts.Files["/data/other"] = fileOf(999, 0o644, readyAt)
+			seen.result.files["/data"] = open
+		}, OK, reads},
+		{"next to a removed file, in a folder open to others", func(seen *situation) {
+			seen.newFacts.Files["/data/value"] = fileOf(999, 0o644, readyAt+1)
+			seen.newFacts.FilesAtReady["/data/other"] = fileOf(999, 0o644, readyAt)
+			seen.result.files["/data"] = open
+		}, OK, reads},
+		{"changed in place later, in a folder open to others", func(seen *situation) {
+			seen.newFacts.Files["/data/value"] = fileOf(999, 0o644, readyAt+1)
+			seen.result.files["/data"] = open
+		}, Break, "cannot write to /data/value (uid 1, mode 0644)"},
+	}
+
+	for i, test := range cases {
+		cases[i].change = func(seen *situation) {
+			seen.newFacts.FilesAtReady = map[string]engine.File{
+				"/data": folderOf(999, 0o755, readyAt), "/data/value": fileOf(999, 0o644, readyAt),
+			}
+			seen.newFacts.Files = maps.Clone(seen.newFacts.FilesAtReady)
+			seen.result.files = map[string]engine.File{
+				"/data": folderOf(1, 0o755, 1), "/data/value": fileOf(1, 0o644, 1),
+			}
+
+			test.change(seen)
+		}
+	}
+
+	expectCases(t, checkOldData, cases)
+}
+
+func TestJudgeWithoutTheFilesAtReady(t *testing.T) {
+	t.Parallel()
+
+	const unknown = "whether it can write there is not known: files kept changing"
+
+	unlisted := func(change func(seen *situation)) func(*situation) {
+		return func(seen *situation) {
+			seen.newFacts.FilesError = "files kept changing"
+			seen.newFacts.Files = map[string]engine.File{"/data/value": fileOf(999, 0o644, readyAt)}
+			seen.result.files = map[string]engine.File{"/data": folderOf(1, 0o755, 1)}
+
+			change(seen)
+		}
+	}
+
+	expectCases(t, checkOldData, []judgeCase{
+		{"read", unlisted(func(*situation) {}), Skip, "the new image reads data written by the old one; " + unknown},
+		{"not read", unlisted(func(seen *situation) {
+			seen.result.read = Probe{}
+		}), Skip, "add -write and -read; " + unknown},
+		{"the second write fails", unlisted(func(seen *situation) {
+			seen.newFacts.WriteAgain, seen.result.write = answered(""), failed("permission denied")
+		}), Break, "not on the new image's own data: permission denied"},
+		{"killed on the old data", unlisted(func(seen *situation) {
+			seen.result.ending.Killed = true
+		}), Note, "killed after 10s"},
+		{"runs as root", unlisted(func(seen *situation) {
+			seen.newFacts.UIDs = []string{"0"}
+		}), OK, "reads data written by the old one"},
+	})
 }
 
 func TestJudgeTheSecondWrite(t *testing.T) {

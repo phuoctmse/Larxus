@@ -58,7 +58,6 @@ func healthyFacts() Facts {
 		StopTime:  500 * time.Millisecond,
 		Restarted: true,
 		ReadAgain: answered("42"),
-		ReadyAt:   time.Unix(readyAt, 0),
 	}
 }
 
@@ -427,6 +426,7 @@ func TestJudgeOldDataInAnotherOrder(t *testing.T) {
 		}, Break, "does not see data written by the old one (c)"},
 		{"another order, but the data is not writable", func(seen *situation) {
 			seen.result.read = answered("c\nb\na")
+			seen.newFacts.FilesAtReady = map[string]engine.File{"/data/value": fileOf(999, 0o600, readyAt-1)}
 			seen.newFacts.Files = map[string]engine.File{"/data/value": fileOf(999, 0o600, readyAt)}
 			seen.result.files = map[string]engine.File{"/data/value": fileOf(0, 0o600, 1)}
 		}, Break, "cannot write to /data/value"},

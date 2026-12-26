@@ -150,8 +150,20 @@ code cannot show.
   image changed the folder too, the folder decides.
 - momus stays silent when it cannot be sure: a process runs as root, the group or
   others may write, or the uid is not known. It does not see access lists.
-- Docker's clock and the clock of momus can differ. The time when an image was
-  ready is therefore Docker's start time plus the time momus waited.
+- To know what was written after ready, momus lists the new image's volume when it
+  is ready, before the first command, and again after the stop. A file counts when
+  it is new or has another size or time. No clock is compared: Docker's archive has
+  times in whole seconds, so a file written at the start can have the same second as
+  ready. Whether it did changed from run to run.
+- A folder's time has whole seconds too. So a folder also counts as changed when a
+  file in it is new or gone, or when its time is not older than that of the file. The
+  file may then have been replaced, and the folder decides.
+- The accepted limits of that: a file that is written again with the same size, in
+  the second of its last write before the list, is missed. So is a write while the
+  list is made, when the file was not listed yet.
+- The image still runs while momus lists its files. When a file shrinks meanwhile,
+  Docker's archive breaks off. momus tries three times. After that it does not know
+  what was written, and `old data` is skipped unless it has a break or a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -263,6 +275,9 @@ code cannot show.
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
+  file that all may change. They wait for the start of a second first, so that this
+  write and ready fall into the same second in nearly every run.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,

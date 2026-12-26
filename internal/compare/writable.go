@@ -6,7 +6,6 @@ import (
 	"path"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/phuoctmse/momus/internal/engine"
 )
@@ -18,21 +17,27 @@ const (
 )
 
 type writer struct {
-	uids     []string
-	readyAt  time.Time
-	own, old map[string]engine.File
+	uids              []string
+	atReady, own, old map[string]engine.File
+	changedFolders    map[string]bool
+}
+
+func (f Facts) runsWithoutRoot() bool {
+	return len(f.UIDs) > 0 && !slices.Contains(f.UIDs, rootUID)
 }
 
 func unwritable(newFacts Facts, oldData map[string]engine.File) []string {
-	if len(newFacts.UIDs) == 0 || slices.Contains(newFacts.UIDs, rootUID) {
+	if newFacts.FilesError != "" || !newFacts.runsWithoutRoot() {
 		return nil
 	}
 
-	writes := writer{newFacts.UIDs, newFacts.ReadyAt.Truncate(time.Second), newFacts.Files, oldData}
+	writes := writer{newFacts.UIDs, newFacts.FilesAtReady, newFacts.Files, oldData, map[string]bool{}}
+	writes.findChangedFolders()
+
 	places := map[string]bool{}
 
 	for name, file := range writes.own {
-		if file.Folder || !writes.owns(file) || !writes.changed(file) {
+		if file.Folder || !writes.owns(file) || !writes.changed(name) {
 			continue
 		}
 
@@ -55,8 +60,34 @@ func (w writer) owns(file engine.File) bool {
 	return slices.Contains(w.uids, strconv.Itoa(file.UID))
 }
 
-func (w writer) changed(file engine.File) bool {
-	return !file.Modified.Before(w.readyAt)
+func (w writer) changed(name string) bool {
+	before, existed := w.atReady[name]
+	now, exists := w.own[name]
+
+	return existed != exists || before.Bytes != now.Bytes || !before.Modified.Equal(now.Modified)
+}
+
+func (w writer) findChangedFolders() {
+	for _, files := range []map[string]engine.File{w.atReady, w.own} {
+		for name, file := range files {
+			_, existed := w.atReady[name]
+			_, exists := w.own[name]
+
+			if existed != exists {
+				w.changedFolders[path.Dir(name)] = true
+			}
+
+			if file.Folder && w.changed(name) {
+				w.changedFolders[name] = true
+			}
+		}
+	}
+}
+
+func (w writer) mayReplace(name string) bool {
+	folder := path.Dir(name)
+
+	return w.changedFolders[folder] || !w.own[folder].Modified.Before(w.own[name].Modified)
 }
 
 func (w writer) blocked(file engine.File) bool {
@@ -71,7 +102,7 @@ func (w writer) obstacle(name string) string {
 			return ""
 		}
 
-		if !w.changed(w.own[folder]) {
+		if !w.mayReplace(name) {
 			return name
 		}
 	}

@@ -189,11 +189,10 @@ type Health struct {
 }
 
 type ContainerState struct {
-	Running   bool      `json:"Running"`
-	ExitCode  int       `json:"ExitCode"`
-	Error     string    `json:"Error"`
-	Health    *Health   `json:"Health"`
-	StartedAt time.Time `json:"StartedAt"`
+	Running  bool    `json:"Running"`
+	ExitCode int     `json:"ExitCode"`
+	Error    string  `json:"Error"`
+	Health   *Health `json:"Health"`
 }
 
 type ContainerMount struct {

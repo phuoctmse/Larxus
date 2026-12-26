@@ -28,6 +28,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `old data` no longer breaks at random for a file that the new image writes only
+  when it starts on an empty volume. Such a file counted as written later when the
+  image was ready within the same second. It is skipped when the files of the new
+  image keep changing while momus lists them.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
