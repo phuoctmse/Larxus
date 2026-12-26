@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
   the data in. They were ignored before.
+- A flag after the image names, or another wrong number of arguments, is named in
+  one line that points to `momus -h`. The whole usage text was printed before.
 
 ### Fixed
 

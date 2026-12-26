@@ -3,6 +3,19 @@
 Code in this repository has no comments. This file holds the reasons that the
 code cannot show.
 
+## Arguments
+
+- Reading flags stops at the first image name. momus does not accept flags after
+  it, because then it is unclear where an image name ends and a command begins.
+  It names the flag instead, also when only one image name came before it.
+- What comes after the images may hold a secret, such as the value of a late `-e`.
+  So only the names of flags that momus has are printed. An unknown one is not
+  repeated: `-pSECRET` would show the secret.
+- The word before the late flag is printed only when it can be an image name. In
+  `-e A=1 B=2 -json` it is a value that lacks its own `-e`.
+- The accepted limit of that: one word of a value without quotes, as in
+  `-e A=two words -json`, can look like an image name and is printed.
+
 ## Running the two images
 
 - Both images run at the same time and with the same options.
