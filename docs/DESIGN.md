@@ -3,6 +3,19 @@
 Code in this repository has no comments. This file holds the reasons that the
 code cannot show.
 
+## Arguments
+
+- Reading flags stops at the first image name. momus does not accept flags after
+  it, because then it is unclear where an image name ends and a command begins.
+  It names the flag instead, also when only one image name came before it.
+- What comes after the images may hold a secret, such as the value of a late `-e`.
+  So only the names of flags that momus has are printed. An unknown one after the
+  images is not repeated: `-pSECRET` would show the secret.
+- The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
+  it is a password, and no pattern can tell that from an image name.
+- An unknown flag before the images is still printed, up to its `=`, so `-pSECRET`
+  is shown there. That message comes from Go's `flag` package.
+
 ## Running the two images
 
 - Both images run at the same time and with the same options.
@@ -65,12 +78,52 @@ code cannot show.
   or staying up for the `-settle` time when there is nothing to ask.
 - It takes two passes in a row. Some images start a temporary server first, set
   it up, and then restart.
+- Staying up is only a guess: the image may still be setting up. It is decided for
+  each image on its own, because one can have a `HEALTHCHECK` and the other not.
+- After such a guess, an old image without an open port, or one that is killed when
+  it stops, proves nothing. There is nothing to compare with, so `ports` or
+  `shutdown` is skipped and asks for `-ready`, whatever the new image did. The two
+  checks used to say that neither image has a port, or that both ignore the stop
+  signal, and a port that closed was missed.
+- When only the new image lacks the port or is killed, that stays a break. The old
+  image did it in the same time, and a skip would hide a real fault. After a guess
+  the report adds that the new image may not have finished starting.
+- A longer `-settle` only moves the problem, because the time an image needs depends
+  on how busy the machine is.
+- The accepted limits of that: a new image that is only slower can still give a false
+  break. An old image that had opened only some of its ports when momus looked can
+  still hide that another one closed. An image that is stopped while it is setting up
+  may stop on its own then, but not once it runs. An old image that really has no port
+  needs `-ready` or a `HEALTHCHECK` for a result.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
   nothing about the image, old or new: the image may well have started. Without
   readiness no other check means anything, and a report full of skips would end
   in exit code 0.
+- When a container exits while a command starts in it, Docker can answer with `no such
+  file or directory`, because the process it wanted to join is gone. That reads like
+  a missing command. So before momus says that a command is missing, it looks whether
+  the container still runs. An exit is then reported as one, with the log.
+- One look is not enough. After an exit Docker said for up to 1.4 seconds that the
+  container still runs, measured in 113 containers on a busy machine. momus looks for
+  2 seconds.
+- It looks that long only after `no such file or directory`. The other answer for a
+  missing command, `executable file not found`, comes from a search inside the
+  container, so an exit does not cause it. Docker gave it for a command that exists
+  only when a missing one ran in the container at the same time, which momus never
+  does. A command given by its name is therefore reported as missing at once, also
+  when the image exits soon after.
+- The accepted limits of that: a missing command given as a path gets the same answer
+  as an exit, so momus waits. This includes `/bin/sh`, which runs `-health`. If the
+  image exits within those 2 seconds, a missing `-ready` command is reported as an
+  exit. If only the new image lacks the `-write`, `-read` or `-health` command, momus
+  looks 2 seconds longer at it than at the old one. When both images exit at about
+  that time, only the new one is blamed.
+- Docker has other answers for an exit, such as `procReady not received`, `error
+  executing setns process`, or an exit code without any text. After those momus looks
+  only once, as after any answer. So when Docker reports the exit late, `-write`,
+  `-read` or `-health` can count as a command that failed, and the exit is not named.
 - An image can still exit after it became ready, while momus runs its commands.
   Docker then answers with an error that does not say why. So momus looks at the
   container after the commands, and an exit counts as a failed start, restart or
@@ -90,6 +143,29 @@ code cannot show.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
+
+## Required checks
+
+- Exit code 0 also covers skipped checks. A job can then stay green while it checks
+  less than before, for example when the new image no longer has the `-read` command.
+- `-require` takes names. A `-strict` that refuses every skip would fail most runs:
+  `health command` is skipped without `-health`, and `user` can never run on some
+  Docker hosts. Who wants that anyway writes `all`.
+- A required check that did not run gives exit code 2, because nothing is known about
+  it. A break still gives 1: it is certain, and a new image that does not start skips
+  most checks.
+- Two notes say something although the check itself did not run: only the old image has
+  a `HEALTHCHECK` and there is no `-health`, or the old image wrote nothing to the
+  volumes and the new one wrote elsewhere. They are marked as `Unchecked`, and
+  `-require` counts them like a skip. The report and its JSON do not show the mark,
+  because without the flag nothing should change.
+- An empty name is refused, not ignored. Otherwise an unset variable in a CI job
+  would turn the flag off without a word. The error does not repeat an unknown name,
+  because what was typed there by mistake may be a secret.
+- The names of a repeated `-require` add up, as for the other repeatable flags. The
+  last one alone would drop a requirement silently.
+- The JSON report has the status of every check, so it stays as it is. The line
+  about required checks goes to standard error.
 
 ## Where data goes
 
@@ -253,6 +329,9 @@ code cannot show.
   the pipe or sends an empty message, and Go reads both as the end.
 - The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
   it, and `net/http` would then take its own deadline for a client that is gone.
+- That server waits for a client on an event of its own, whose low bit keeps the
+  result off Go's completion port. Without the event, the wait ends only when Go
+  takes the result off that port, which an idle Go program may not do for a while.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
@@ -271,6 +350,12 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
+  test hardly depends on the speed of the machine. Without `-ready` that time is an
+  hour, so the image never gets there. With `-ready` it is twice the settle time, and
+  the command connects to the port, so momus waits as long as it takes. One case does
+  depend on it: when only the new image is slow and there is no `-ready`, the old image
+  must open its port within the settle time. It does nothing slow before that.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
