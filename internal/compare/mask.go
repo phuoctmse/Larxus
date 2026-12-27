@@ -23,6 +23,13 @@ var (
 	encodedByte = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
 	urlStart    = regexp.MustCompile(`^//|://`)
 	nextURL     = regexp.MustCompile(`[` + listSeparators + `][a-zA-Z][a-zA-Z0-9+.-]*://`)
+
+	passwordParameter = regexp.MustCompile(
+		`(?is)((?:password|passwd|pwd|secret|token)(?:=|[ \t]+=[ \t]*))` +
+			`(?:(\\*")(?:\\""\w|""|\\.?|[^"\\])+|(\\*')(?:\\''\w|''|\\.?|[^'\\])+|(?:\\[ \t]|["']\w|[^\s&;"'])+)`)
+	escapedChar    = regexp.MustCompile(`\\([\\'" \t])`)
+	doubledQuote   = regexp.MustCompile(`(')'|(")"`)
+	protocolInHost = regexp.MustCompile(`(?s)^[^:@/]*:(.+)@[a-zA-Z0-9]+\(`)
 )
 
 func newMasker(env []string) func(string) string {
@@ -44,7 +51,7 @@ func newMasker(env []string) func(string) string {
 
 		hide(value, sensitive)
 
-		for _, password := range urlPasswords(value) {
+		for _, password := range slices.Concat(urlPasswords(value), connectionPasswords(value)) {
 			hide(password, true)
 			hide(decoded(password), true)
 			hide(decoded(strings.ReplaceAll(password, "+", " ")), true)
@@ -65,7 +72,12 @@ func newMasker(env []string) func(string) string {
 			text = withoutSecret(text, value)
 		}
 
-		return text
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			lines[i] = passwordParameter.ReplaceAllString(line, "${1}${2}${3}"+masked)
+		}
+
+		return strings.Join(lines, "\n")
 	}
 }
 
@@ -190,11 +202,35 @@ func passwordEnd(rest string) int {
 	}
 
 	colon, last := strings.Index(rest, ":"), strings.LastIndex(authority, "@")
-	if colon < 0 || last > colon {
+
+	switch {
+	case last > colon:
 		return last
+	case colon < 0 || colon > len(authority):
+		return len(rest)
+	default:
+		return colon + strings.Index(rest[colon:], "@")
+	}
+}
+
+func connectionPasswords(value string) []string {
+	var passwords []string
+
+	if found := protocolInHost.FindStringSubmatch(value); found != nil {
+		passwords = append(passwords, found[1])
 	}
 
-	return colon + strings.Index(rest[colon:], "@")
+	for _, found := range passwordParameter.FindAllStringSubmatch(value, -1) {
+		password := strings.TrimPrefix(found[0], found[1]+found[2]+found[3])
+		if _, err := strconv.ParseBool(password); err == nil || len(password) < shortestMaskedLen {
+			continue
+		}
+
+		passwords = append(passwords, password,
+			escapedChar.ReplaceAllString(password, "${1}"), doubledQuote.ReplaceAllString(password, "${1}${2}"))
+	}
+
+	return passwords
 }
 
 func harmless(value string) bool {

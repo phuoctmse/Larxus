@@ -138,9 +138,13 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
   host folders and existing volumes.
 - **No network by default.** The containers cannot send mail, run migrations or
   read a queue. `-allow-network` turns that off.
-- **Environment values are hidden** in every line momus prints. Short or
-  numeric values are shown unless the variable's name looks sensitive.
-  A secret written in `-command` is not hidden if an image prints it; use `-e`.
+- **Values given with `-e` are hidden** in what momus prints, and so are the
+  passwords inside URLs and connection strings. Short or numeric values are shown
+  unless the variable's name looks sensitive. This cannot find every secret: an
+  image may print one in another form, such as base64. Read a report before you
+  share it. The [limits](docs/DESIGN.md#masking) are listed.
+  A secret written in `-command` is usually not hidden if an image prints it; use
+  `-e`.
 - **Nothing is collected or sent.**
 - Access to Docker is equivalent to root on the machine. Do not run images from
   untrusted pull requests on a shared runner.

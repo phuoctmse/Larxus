@@ -227,12 +227,45 @@ code cannot show.
   password. A reading that ends early and is under four characters is left out:
   `P@ssw0rd` would hide every `P`.
 - A URL in a list ends where a separator and another `scheme://` follow.
+- A password can also be a parameter, as in `?user=app&password=...` or
+  `host=db password=...`. The name must end in `password`, `passwd`, `pwd`, `secret`
+  or `token`, right before the `=`. The list for the names of variables is not used
+  here: it also has `key`, `url` and `auth`, which are common in logs.
+- The value goes up to `&`, `;`, white space or a quote, or up to the closing quote.
+  A quote with a letter or digit behind it does not end it, as in `it's`. An empty
+  value stays visible, and so do `tokens=5` and `wrong password for user`.
+- This is done twice. The passwords in the values of `-e` are hidden wherever they
+  are printed, unless they are under four characters or a boolean. Then momus hides
+  what follows such a name in the output, whatever it is. The value may be cut there,
+  too short to hide everywhere, or not come from `-e`. So `use_token=true` in a log
+  is hidden too, but the rest of the line stays.
+- In the output a value in quotes ends at the end of its line at the latest. A quote
+  that was cut off would otherwise hide the rest of the log.
+- In `app:password@tcp(db:3306)/shop` the password ends at the last `@` that has a
+  protocol and `(` behind it.
 - Each line of a value with several lines, such as a private key, is hidden on its
   own too. Logs and output are cut to a few lines before they reach the masker,
   so the whole value may not be there. Lines under four characters stay visible.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole. Their decoded length counts. Otherwise the encoded first part of a
   password could come before the whole password, and the rest would stay visible.
+- These secrets can still be shown:
+  - one that the image prints in another form, such as base64, a hash or with JSON
+    escapes like `\"` and `\u0026`
+  - a token that stands in a URL as the user name, as in `https://TOKEN@host`
+  - a password under another name, such as `pass=` or `apikey=`, after a colon as in
+    `"password": "..."`, or after a space as in `--password ...`, when the image does
+    not print the whole value
+  - the rest of a password after a `&`, `;`, space or quote that should have been
+    escaped or in quotes, also when it is in braces
+  - a password in quotes that has a backslash right before a quote, because that may
+    be an escape or the end
+  - the start of a secret where the output was cut after 64 KiB
+  - a piece of a password in an error, such as `invalid URL escape "%se"`
+  - a password under four characters that stands alone
+  - a password in a URL that has a separator and `scheme://` in it, because it looks
+    like the next URL of a list
+  - an encoded value that is not in a URL or a parameter, when the image decodes it
 
 ## Docker API
 
