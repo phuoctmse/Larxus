@@ -49,7 +49,7 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 	return []Check{
 		checkf(checkStart, OK, "both start"),
 		judgePlacement(oldFacts, newFacts, options.Volumes),
-		judgeRecreate(oldFacts, newFacts, options.Volumes),
+		judgeRecreate(oldFacts, newFacts, options),
 		judgeOldData(oldFacts, newFacts, result, options),
 		judgeHealth(oldFacts, newFacts),
 		judgePorts(oldFacts, newFacts, options),
@@ -127,22 +127,32 @@ func shorten(places []string) []string {
 	return places
 }
 
-func judgeRecreate(oldFacts, newFacts Facts, volumes []string) Check {
+func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 	switch {
-	case len(volumes) == 0:
+	case len(options.Volumes) == 0:
 		return checkf(checkRecreate, Skip, "no volumes; name one with -v")
 	case !oldFacts.Restarted:
-		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either")
+		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either%s",
+			hostnameAdvice(options))
 	case !newFacts.Restarted:
 		return checkf(checkRecreate, Break, "after recreating the container, the new image %s", newFacts.RestartError)
 	case !oldFacts.Read.Ran:
 		return checkf(checkRecreate, Skip,
 			"both start again, but the data was not read back; add -write and -read")
 	case !oldFacts.keepsData():
-		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either")
+		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either%s",
+			hostnameAdvice(options))
 	default:
 		return judgeKeptData(oldFacts, newFacts)
 	}
+}
+
+func hostnameAdvice(options Options) string {
+	if options.Hostname != "" {
+		return ""
+	}
+
+	return "; if it stores data under its host name, set one with -hostname"
 }
 
 func judgeKeptData(oldFacts, newFacts Facts) Check {
@@ -198,7 +208,7 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 }
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
-	check := judgeReadingOldData(oldFacts, result)
+	check := judgeReadingOldData(oldFacts, result, options)
 	if check.Status == Break || !result.ran || !oldFacts.Restarted {
 		return check
 	}
@@ -226,12 +236,13 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 	}
 }
 
-func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
+func judgeReadingOldData(oldFacts Facts, result upgrade, options Options) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
 	case !oldFacts.Restarted:
-		return checkf(checkOldData, Skip, "the old image does not restart on its own data either")
+		return checkf(checkOldData, Skip, "the old image does not restart on its own data either%s",
+			hostnameAdvice(options))
 	case result.startError != "":
 		return checkf(checkOldData, Break, "on data written by the old image, the new image %s", result.startError)
 	case !result.read.Ran:
@@ -240,7 +251,8 @@ func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
 	case result.read.CommandMissing:
 		return checkf(checkOldData, Skip, "the -read command is not in the new image; use one that both images have")
 	case !oldFacts.keepsData():
-		return checkf(checkOldData, Skip, "the old image does not read the same from its own data either")
+		return checkf(checkOldData, Skip, "the old image does not read the same from its own data either%s",
+			hostnameAdvice(options))
 	case !result.read.OK:
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))

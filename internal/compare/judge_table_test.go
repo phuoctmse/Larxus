@@ -650,6 +650,7 @@ func TestJudgeDoesNotSayThatTheOldImageWasKilled(t *testing.T) {
 	const want = "the old image does not read the same from its own data either"
 
 	seen := healthy()
+	seen.options.Hostname = "db"
 	seen.oldFacts.Write = Probe{}
 	seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("deprecated")
 	seen.result.read, seen.result.ending = onlyWarned("insecure"), Ending{Killed: true}
