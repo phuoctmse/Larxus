@@ -155,6 +155,19 @@ code cannot show.
 
 - `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
   Images without a shell can then run them. Quotes and backslashes work.
+- A shell operator that is a word of its own, neither quoted nor escaped, is refused
+  before anything is created. Without a shell it would be one more argument. Some
+  programs then print an error and still exit with code 0, so nothing is stored, both
+  images show the same nothing, and the data checks pass.
+- momus does not run such a command through `/bin/sh` itself, because that would
+  break images that have no shell. The message names the flag and the operator but
+  not the rest of the command, which may hold a secret.
+- Only `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`, `>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and
+  `>&2` count, and only as a whole word. The accepted limit: `a&&b`, `a;` and
+  `2>/dev/null` are still passed on, because such a word can also be meant, as the `&`
+  in a URL.
+- A line end separates arguments like a space, also the one of Windows. So a command
+  of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
@@ -283,7 +296,10 @@ code cannot show.
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
 - If the old image prints nothing either, the exit code of `-read` is all there is
-  to compare.
+  to compare. `recreate` and `old data` then say so and keep their status: a command
+  such as `test -f` prints nothing and is a good check, but a `-write` that stored
+  nothing looks the same. They do not say it when the new image printed something,
+  because that was compared, nor when they found a break, which has its own reason.
 - Two versions often list the same things in another order. So the lines are
   compared without their order, but a line that comes twice must come twice. The
   same lines in another order are a note that says so, in `recreate` and in
