@@ -119,8 +119,9 @@ have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise momus stops with exit
 code 2.
 
-The new image runs `-write` up to three times: once from empty, once after its
-container is recreated, and once on the old image's data.
+The new image runs `-write` up to three times, apart from the starts for ports below:
+once from empty, once after its container is recreated, and once on the old image's
+data.
 
 When only one image has a UDP port open, momus starts that image once or twice more,
 from empty and with the same commands, to see whether it always opens that port.
@@ -155,8 +156,10 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
-- `ports` leaves out ports from 32768 up, and UDP ports that not every start of an
-  image has open. It names the latter. It does not tell IPv4 from IPv6.
+- `ports` leaves out ports from 32768 up. It does not tell IPv4 from IPv6.
+- When an image opens a UDP port on only some starts, `ports` may leave that port out,
+  and names it then. It can also give a false break, even for an image against itself,
+  because the image that lacks the port is not started again.
 - `ports` is also skipped when a container has more than about 20,000 sockets.
 - `ports` is skipped for images that are neither amd64 nor arm64.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,

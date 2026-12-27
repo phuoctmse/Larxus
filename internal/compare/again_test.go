@@ -202,8 +202,8 @@ func TestOnlyUDPPortsOfEveryStartCount(t *testing.T) {
 
 func TestFailedSecondStartIsNeverOK(t *testing.T) {
 	const (
-		unsure = "only the old image had 53/udp open, and momus could not check that it always does: "
-		exited = "on another start it exited with code 3"
+		unsure = "only the old image had 53/udp open, and momus could not check that it always does, because "
+		exited = "another start failed: exited with code 3"
 	)
 
 	docker := &portsDocker{}
@@ -227,4 +227,106 @@ func TestFailedSecondStartIsNeverOK(t *testing.T) {
 				"momus could not read the open ports: the program that reads them stopped with exit code 1"},
 		},
 	})
+}
+
+const (
+	isRefused  = "refused"
+	neverReady = "never ready"
+	exits      = "exits"
+	exitsLater = "exits later"
+)
+
+type failingStart struct {
+	*portsDocker
+
+	how, says, log string
+	dead           bool
+}
+
+func (f *failingStart) ServeHTTP(res http.ResponseWriter, req *http.Request) {
+	call, id := path.Base(req.URL.Path), path.Base(path.Dir(req.URL.Path))
+
+	command, isCommand := strings.CutPrefix(id, "command-")
+
+	switch {
+	case call == "exec":
+		answer(res, map[string]any{"Id": "command-" + id})
+	case isCommand:
+		f.answerCommand(res, call, command)
+	case id != oldAgain || !f.answerContainer(res, call):
+		f.portsDocker.ServeHTTP(res, req)
+	}
+}
+
+func (f *failingStart) answerCommand(res http.ResponseWriter, call, container string) {
+	fails := container == oldAgain && f.how == neverReady
+
+	switch {
+	case call == "json" && fails:
+		answer(res, map[string]any{"ExitCode": 1})
+	case call == "json":
+		answer(res, map[string]any{"ExitCode": 0})
+	case fails:
+		answerLogs(res, f.says)
+	}
+}
+
+func (f *failingStart) answerContainer(res http.ResponseWriter, call string) bool {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	switch {
+	case call == "start" && f.how == isRefused:
+		http.Error(res, `{"message":"`+f.says+`"}`, http.StatusInternalServerError)
+	case call == "top" && f.how == exitsLater:
+		f.dead = true
+
+		http.Error(res, `{"message":"it is not running"}`, http.StatusConflict)
+	case call == "json":
+		running := f.how != exits && !f.dead
+		answer(res, map[string]any{"Id": oldAgain, "State": map[string]any{"Running": running, "ExitCode": 3}})
+	case call == "logs":
+		answerLogs(res, f.log)
+	default:
+		return false
+	}
+
+	return true
+}
+
+func TestSaysHowTheOtherStartFailed(t *testing.T) {
+	docker := &failingStart{portsDocker: &portsDocker{}}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const line = "login with s3cr3t-value"
+
+	for _, test := range []struct{ how, says, log, want string }{
+		{neverReady, "", "", "not ready after 2s"},
+		{neverReady, "", line, "not ready after 2s; last log lines:\nlogin with ***"},
+		{neverReady, line, "", "not ready after 2s (login with ***)"},
+		{neverReady, line, line, "not ready after 2s (login with ***); last log lines:\nlogin with ***"},
+		{exits, "", "", "exited with code 3"},
+		{exits, "", line, "exited with code 3; last log lines:\nlogin with ***"},
+		{exitsLater, "", line, "became ready, then exited with code 3; last log lines:\nlogin with ***"},
+		{isRefused, line, "", "Docker could not start it: login with ***"},
+	} {
+		docker.how, docker.says, docker.log, docker.dead = test.how, test.says, test.log, false
+		docker.open = map[string][]string{"old": {"53/tcp 53/udp"}, "new": {"53/tcp"}}
+
+		report, err := Run(t.Context(), client, Options{
+			Old: "old", New: "new", Env: []string{"DB_PASSWORD=s3cr3t-value"},
+			Ready: []string{"ping"}, Timeout: 2 * time.Second,
+		}, t.Logf)
+
+		want := Check{checkPorts, Skip, "only the old image had 53/udp open, " +
+			"and momus could not check that it always does, because another start failed: " + test.want}
+		if err != nil || !slices.Contains(report.Checks, want) {
+			t.Errorf("%s: want %+v in %+v, %v", test.how, want, report.Checks, err)
+		}
+	}
 }

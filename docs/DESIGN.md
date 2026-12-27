@@ -145,12 +145,17 @@ code cannot show.
 - Ports that were left out are named in the report. Otherwise a port that the image
   opens only sometimes would disappear without a word.
 - When the image does not start again, or its ports cannot be read, the port may or
-  may not be a break. The check is then skipped and names the port. A port that
+  may not be a break. The check is then skipped and names the port. It counts as not
+  checked and does not fail the run, although the port may really be gone. A port that
   certainly closed is still a break, and the report adds what is not known.
 - TCP has a state for listening, so a TCP port counts after one look.
 - The accepted limits of that: a UDP port that the old image opens only on some starts,
   or only some time after it is ready, may be left out, and then its loss is no break.
   A server that connects its UDP socket to one peer is not seen.
+- An image that opens a UDP port on only some starts can still get a false break, even
+  against itself. Only the image that has the port is started again, not the one that
+  lacks it. So the port counts when the first image happens to open it each time, and
+  the other one, which was started once, did not.
 - IPv4 and IPv6 count as one port. An image that moves from IPv4 to only IPv6 is ok,
   although a client that has only IPv4 cannot reach it any more.
 - Ports have their protocol in the report, because `53/tcp` and `53/udp` can close on

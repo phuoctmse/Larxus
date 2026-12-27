@@ -93,7 +93,7 @@ func (r *runner) confirmPorts(ctx context.Context, side subject, suspects []stri
 		if failure := again.portsFailure(); failure != "" {
 			facts.Ports = minus(facts.Ports, suspects)
 			facts.PortsUnsure = fmt.Sprintf(
-				"only the %s image had %s open, and momus could not check that it always does: %s",
+				"only the %s image had %s open, and momus could not check that it always does, because %s",
 				side.side, listed, failure)
 
 			return nil
@@ -114,7 +114,7 @@ func (r *runner) confirmPorts(ctx context.Context, side subject, suspects []stri
 
 func (f Facts) portsFailure() string {
 	if !f.Started {
-		return "on another start it " + f.StartError
+		return "another start failed: " + f.StartError
 	}
 
 	return f.PortsError

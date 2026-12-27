@@ -267,13 +267,21 @@ func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) 
 		}
 
 		if time.Since(started) > r.options.Timeout {
-			return fmt.Sprintf("not ready after %s (%s)%s", r.options.Timeout, answer.detail, r.logTail(ctx, id)), nil
+			return r.notReady(ctx, id, answer.detail), nil
 		}
 
 		if err = pause(ctx, readyPollInterval); err != nil {
 			return "", err
 		}
 	}
+}
+
+func (r *runner) notReady(ctx context.Context, id, detail string) string {
+	if detail != "" {
+		detail = " (" + detail + ")"
+	}
+
+	return fmt.Sprintf("not ready after %s%s%s", r.options.Timeout, detail, r.logTail(ctx, id))
 }
 
 func pause(ctx context.Context, duration time.Duration) error {
