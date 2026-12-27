@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -53,7 +53,7 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 		}
 	}
 
-	facts.FilesError = "its files kept changing while momus listed them"
+	facts.FilesError = "its files kept changing while larxus listed them"
 
 	return nil
 }

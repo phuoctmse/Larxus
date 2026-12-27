@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 type mortalDocker struct {
@@ -70,7 +70,8 @@ func runOldAndNew(t *testing.T) (Report, error) {
 	}
 
 	return Run(t.Context(), client, Options{
-		Old: "old", New: "new", Volumes: []string{"/data"}, Read: []string{"get"}, Timeout: time.Minute,
+		Old: "old", New: "new", Volumes: []string{"/data"}, Timeout: time.Minute,
+		Write: []string{"put"}, Read: []string{"get"},
 	}, t.Logf)
 }
 
@@ -134,4 +135,37 @@ func TestBrokenListOfOldImage(t *testing.T) {
 	expectCheck(t, report.Checks, checkOldData, judgeCase{
 		name: "the old list breaks off", want: OK, detail: "reads data written by the old one",
 	})
+}
+
+func TestExtraRunSeesALateExit(t *testing.T) {
+	t.Setenv("DOCKER_HOST", exitCase{dies: "old-1", during: "get", lateLooks: 1}.serve(t, processGone))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: client, options: Options{Read: []string{"get"}, Timeout: time.Minute}}
+
+	failure, err := run.runFor(t.Context(), "old", 0)
+	if want := "became ready, then " + exitedAsked; err != nil || failure != want {
+		t.Errorf("failure = %q, %v, want %q", failure, err, want)
+	}
+}
+
+func TestExtraRunGetsTheHostname(t *testing.T) {
+	fake := &creationRecorder{}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, fake))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: client, options: Options{Hostname: "db1", Timeout: time.Minute}}
+
+	failure, err := run.runFor(t.Context(), "old", 0)
+	if err != nil || failure != "" || len(fake.created) != 1 || fake.created[0].Hostname != "db1" {
+		t.Errorf("created %+v, failure = %q, %v, want one container with the host name", fake.created, failure, err)
+	}
 }

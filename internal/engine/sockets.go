@@ -18,51 +18,60 @@ import (
 var socketReaders embed.FS
 
 const (
-	socketReaderName = "momus-sockets"
-	socketReaderMode = 0o755
-	socketTableTitle = "local_address"
-	nobody           = "65534:65534"
-	wholeLog         = "all"
+	socketReaderName  = "larxus-sockets"
+	socketReaderMode  = 0o755
+	socketTableTitle  = "local_address"
+	socketUDPMark     = "udp\n"
+	socketOutputLimit = 4 << 20
+	nobody            = "65534:65534"
+	wholeLog          = "all"
 )
 
 type SocketQuery struct {
 	Name, Image, Architecture, Container string
 }
 
-func (c *Client) Sockets(ctx context.Context, query SocketQuery) (string, error) {
+type SocketTables struct {
+	TCP, UDP string
+}
+
+func (c *Client) Sockets(ctx context.Context, query SocketQuery) (SocketTables, error) {
 	program, err := socketReaders.ReadFile("sockets/" + query.Architecture)
 	if err != nil || strings.Contains(query.Architecture, ".") {
-		return "", fmt.Errorf("momus has no program for %s images", cmp.Or(query.Architecture, "unknown"))
+		return SocketTables{}, fmt.Errorf("larxus has no program for %s images", cmp.Or(query.Architecture, "unknown"))
 	}
 
 	id, err := c.createSocketReader(ctx, query)
 	if err != nil {
-		return "", err
+		return SocketTables{}, err
 	}
 
 	if err = c.copyProgram(ctx, id, program); err != nil {
-		return "", err
+		return SocketTables{}, err
 	}
 
 	if err = c.Start(ctx, id); err != nil {
-		return "", err
+		return SocketTables{}, err
 	}
 
 	if err = c.waitForSuccess(ctx, id); err != nil {
-		return "", err
+		return SocketTables{}, err
 	}
 
-	table, err := c.printed(ctx, id, wholeLog)
+	output, err := c.printed(ctx, id, wholeLog, socketOutputLimit)
+	tcp, udp, _ := strings.Cut(output, socketUDPMark)
 
 	switch {
 	case err != nil:
-		return "", err
-	case !strings.Contains(table, socketTableTitle):
-		return "", errors.New("the program that reads them printed no table")
-	case len(table) >= outputLimit:
-		return "", errors.New("the container has too many sockets")
+		return SocketTables{}, err
+	case len(output) >= socketOutputLimit:
+		return SocketTables{}, errors.New("the container has too many sockets")
+	case !strings.Contains(tcp, socketTableTitle):
+		return SocketTables{}, errors.New("the program that reads them printed no TCP table")
+	case !strings.Contains(udp, socketTableTitle):
+		return SocketTables{}, errors.New("the program that reads them printed no UDP table")
 	default:
-		return table, nil
+		return SocketTables{TCP: tcp, UDP: udp}, nil
 	}
 }
 

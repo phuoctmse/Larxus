@@ -13,18 +13,19 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/phuoctmse/momus/internal/compare"
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
-const usage = `momus: can the new image replace the old one?
+const usage = `larxus: can the new image replace the old one?
 
 Usage:
-  momus [flags] OLD_IMAGE NEW_IMAGE
-  momus clean      remove what interrupted runs left behind
+  larxus [flags] OLD_IMAGE NEW_IMAGE
+  larxus clean      remove what interrupted runs left behind
 
 Both images run at the same time, with temporary volumes and no network.
-Exit code: 0 nothing broke, 1 something broke, 2 could not compare.
+Exit code: 0 nothing broke, 1 something broke, 2 could not compare
+or a check named by -require did not run.
 
 Flags:
 `
@@ -66,11 +67,18 @@ func (a app) run(ctx context.Context, args []string) int {
 		return a.printVersion()
 	case flags.NArg() == 1 && flags.Arg(0) == "clean":
 		return a.clean(ctx)
-	case flags.NArg() != 2:
+	case len(args) == 0:
 		flags.Usage()
 
 		return exitCouldNotCompare
 	default:
+	}
+
+	if err := checkArguments(flags); err != nil {
+		code := a.fail(err)
+		fmt.Fprintln(a.stderr, "Run larxus -h for the usage and the flags.")
+
+		return code
 	}
 
 	options, err := in.options(flags.Arg(0), flags.Arg(1))
@@ -78,11 +86,16 @@ func (a app) run(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 
-	return a.compare(ctx, options, in.asJSON)
+	required, err := in.requiredChecks()
+	if err != nil {
+		return a.fail(err)
+	}
+
+	return a.compare(ctx, options, required, in.asJSON)
 }
 
 func (a app) fail(err error) int {
-	fmt.Fprintln(a.stderr, "momus:", err)
+	fmt.Fprintln(a.stderr, "larxus:", err)
 
 	return exitCouldNotCompare
 }
@@ -114,7 +127,7 @@ func versionLine(override string, build *debug.BuildInfo) string {
 		}
 	}
 
-	return fmt.Sprintf("momus %s (commit %s, %s)", number, commit, build.GoVersion)
+	return fmt.Sprintf("larxus %s (commit %s, %s)", number, commit, build.GoVersion)
 }
 
 func (a app) clean(ctx context.Context) int {
@@ -133,7 +146,7 @@ func (a app) clean(ctx context.Context) int {
 	return exitNothingBroke
 }
 
-func (a app) compare(ctx context.Context, options compare.Options, asJSON bool) int {
+func (a app) compare(ctx context.Context, options compare.Options, required []string, asJSON bool) int {
 	docker, err := engine.New(ctx)
 	if err != nil {
 		return a.fail(err)
@@ -150,19 +163,36 @@ func (a app) compare(ctx context.Context, options compare.Options, asJSON bool) 
 		return a.fail(err)
 	}
 
+	return a.report(report, required, asJSON)
+}
+
+func (a app) report(report compare.Report, required []string, asJSON bool) int {
+	unchecked := strings.Join(report.Unchecked(required), ", ")
+
 	if asJSON {
-		if err = a.printJSON(report); err != nil {
+		if err := a.printJSON(report); err != nil {
 			return a.fail(err)
 		}
 	} else {
 		a.printText(report)
 	}
 
-	if report.Count(compare.Break) > 0 {
-		return exitSomethingBroke
+	switch {
+	case unchecked != "" && asJSON:
+		fmt.Fprintln(a.stderr, "larxus: required but not checked:", unchecked)
+	case unchecked != "":
+		fmt.Fprintln(a.stdout, "Required but not checked:", unchecked)
+	default:
 	}
 
-	return exitNothingBroke
+	switch {
+	case report.Count(compare.Break) > 0:
+		return exitSomethingBroke
+	case unchecked != "":
+		return exitCouldNotCompare
+	default:
+		return exitNothingBroke
+	}
 }
 
 func (a app) printJSON(report compare.Report) error {

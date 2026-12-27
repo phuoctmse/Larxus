@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -29,9 +29,10 @@ const (
 )
 
 type Check struct {
-	Name   string `json:"name"`
-	Status Status `json:"status"`
-	Detail string `json:"detail"`
+	Name      string `json:"name"`
+	Status    Status `json:"status"`
+	Detail    string `json:"detail"`
+	Unchecked bool   `json:"-"`
 }
 
 type Report struct {
@@ -62,6 +63,7 @@ type Options struct {
 	Env          []string
 	Volumes      []string
 	User         string
+	Hostname     string
 	Command      []string
 	Ready        []string
 	Write, Read  []string
@@ -73,6 +75,8 @@ type Options struct {
 	ReadOnly     bool
 	CapDrop      []string
 	Memory       int64
+
+	FailOnWarning bool
 }
 
 func Run(
@@ -169,6 +173,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	if err = r.confirmUDPPorts(ctx, oldSubject, newSubject, &seen); err != nil {
+		return nil, err
+	}
+
 	var result upgrade
 	if seen.oldImage.volumeFiles() > 0 {
 		if result, err = r.upgrade(ctx, oldSubject.volumes); err != nil {
@@ -230,7 +238,7 @@ func newRunID() (string, error) {
 
 func (r *runner) createVolumes(ctx context.Context, side subject) error {
 	for i, path := range r.options.Volumes {
-		name := fmt.Sprintf("momus-%s-%s-%d", r.runID, side.side, i)
+		name := fmt.Sprintf("larxus-%s-%s-%d", r.runID, side.side, i)
 		side.volumes[path] = name
 
 		if err := r.docker.CreateVolume(context.WithoutCancel(ctx), name); err != nil {
@@ -248,7 +256,7 @@ func (r *runner) removeVolumes(ctx context.Context, sides ...map[string]string) 
 	for _, volumes := range sides {
 		for _, name := range volumes {
 			if err := r.docker.RemoveVolume(ctx, name); err != nil {
-				r.logf("could not remove volume %s: %v (run: momus clean)", name, err)
+				r.logf("could not remove volume %s: %v (run: larxus clean)", name, err)
 			}
 		}
 	}
@@ -311,7 +319,7 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 
 	result := upgrade{ran: true}
 
-	name := "momus-" + r.runID + "-upgrade"
+	name := "larxus-" + r.runID + "-upgrade"
 	defer r.removeContainer(ctx, name)
 
 	id, err := r.create(ctx, name, r.options.New, oldVolumes)
@@ -329,7 +337,7 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 		result.write, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, result.read, result.write)
 	if err == nil && !running.State.Running {
 		result.startError = r.exitedAfterReady(ctx, running)
 	}

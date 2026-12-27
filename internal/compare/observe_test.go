@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 func serveAsDocker(t *testing.T, handler http.Handler) string {

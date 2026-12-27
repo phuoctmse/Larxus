@@ -32,7 +32,7 @@ func (r *runner) outlast(ctx context.Context, oldImage string, seen *observation
 }
 
 func (r *runner) runFor(ctx context.Context, image string, duration time.Duration) (string, error) {
-	name := "momus-" + r.runID + "-old-again"
+	name := "larxus-" + r.runID + "-old-longer"
 	defer r.removeContainer(ctx, name)
 
 	id, err := r.create(ctx, name, image, nil)
@@ -45,13 +45,15 @@ func (r *runner) runFor(ctx context.Context, image string, duration time.Duratio
 		return "", err
 	}
 
+	var facts Facts
+
 	if start.failure == "" {
-		if err = r.runProbes(ctx, id, &Facts{}); err == nil {
+		if err = r.runProbes(ctx, id, &facts); err == nil {
 			err = pause(ctx, duration-time.Since(start.at))
 		}
 	}
 
-	container, err := r.inspectAfter(ctx, id, err)
+	container, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
 
 	switch {
 	case err != nil || container.State.Running:

@@ -17,7 +17,10 @@ import (
 	"time"
 )
 
-const Label = "io.github.phuoctmse.momus"
+const (
+	Label             = "io.github.phuoctmse.larxus"
+	labelBeforeRename = "io.github.phuoctmse.momus"
+)
 
 const (
 	defaultOwner     = "1"
@@ -135,6 +138,7 @@ type Mount struct {
 
 type Spec struct {
 	Name, Image, User, Network string
+	Hostname                   string
 	Env, Command               []string
 	Mounts                     []Mount
 	ReadOnly                   bool
@@ -150,7 +154,7 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 	var container created
 
 	body := map[string]any{
-		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
+		"Image": spec.Image, "Env": spec.Env, "User": spec.User, "Hostname": spec.Hostname,
 		labelsField: c.labels(),
 		"HostConfig": map[string]any{
 			"NetworkMode": spec.Network, "Mounts": spec.Mounts,
@@ -349,7 +353,7 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult
 		return ExecResult{}, err
 	}
 
-	printed, err := readStreams(res.Body)
+	printed, err := readStreams(res.Body, outputLimit)
 	res.Body.Close()
 
 	if err != nil {
@@ -379,20 +383,20 @@ func saysCommandMissing(message string) bool {
 }
 
 func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) {
-	return c.printed(ctx, id, strconv.Itoa(tail))
+	return c.printed(ctx, id, strconv.Itoa(tail), outputLimit)
 }
 
 type streams struct{ all, stdout, stderr string }
 
-func readStreams(multiplexed io.Reader) (streams, error) {
+func readStreams(multiplexed io.Reader, limit int) (streams, error) {
 	var joined, stdout, stderr bytes.Buffer
 
-	err := splitStreams(multiplexed, &joined, &stdout, &stderr)
+	err := splitStreams(multiplexed, limit, &joined, &stdout, &stderr)
 
 	return streams{joined.String(), stdout.String(), stderr.String()}, err
 }
 
-func splitStreams(multiplexed io.Reader, joined, stdout, stderr *bytes.Buffer) error {
+func splitStreams(multiplexed io.Reader, limit int, joined, stdout, stderr *bytes.Buffer) error {
 	var header [frameHeaderSize]byte
 
 	for {
@@ -408,7 +412,7 @@ func splitStreams(multiplexed io.Reader, joined, stdout, stderr *bytes.Buffer) e
 		}
 
 		length := int64(binary.BigEndian.Uint32(header[frameLengthStart:]))
-		kept := min(length, max(0, int64(outputLimit-joined.Len())))
+		kept := min(length, max(0, int64(limit-joined.Len())))
 
 		if _, err := io.CopyN(io.MultiWriter(joined, own), multiplexed, kept); err != nil {
 			return err
@@ -429,13 +433,24 @@ type volumeList struct {
 }
 
 func (c *Client) Clean(ctx context.Context) (int, error) {
+	removed, err := c.removeLabelled(ctx, Label)
+	if err != nil {
+		return removed, err
+	}
+
+	left, err := c.removeLabelled(ctx, labelBeforeRename)
+
+	return removed + left, err
+}
+
+func (c *Client) removeLabelled(ctx context.Context, label string) (int, error) {
 	var (
 		containers []created
 		volumes    volumeList
 		removed    int
 	)
 
-	labelled := `{"label":["` + Label + `"]}`
+	labelled := `{"label":["` + label + `"]}`
 
 	query := url.Values{"all": {"1"}, "filters": {labelled}}
 	if err := c.call(ctx, http.MethodGet, "/containers/json", query, nil, &containers); err != nil {
@@ -466,7 +481,7 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 	return removed, nil
 }
 
-func (c *Client) printed(ctx context.Context, id, tail string) (string, error) {
+func (c *Client) printed(ctx context.Context, id, tail string, limit int) (string, error) {
 	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {tail}}
 
 	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs", query, nil)
@@ -475,7 +490,7 @@ func (c *Client) printed(ctx context.Context, id, tail string) (string, error) {
 	}
 	defer res.Body.Close()
 
-	printed, err := readStreams(res.Body)
+	printed, err := readStreams(res.Body, limit)
 
 	return printed.all, err
 }
