@@ -158,6 +158,12 @@ func prepare(folder string) error {
 		}
 	}
 
+	if place := os.Getenv("CHMOD"); place != "" {
+		if err := os.Chmod(place, writableByAll); err != nil {
+			return err
+		}
+	}
+
 	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
 		return err
 	}

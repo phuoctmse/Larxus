@@ -159,10 +159,11 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-nine small images built `FROM scratch`: fourteen broken in one way each,
+- Thirty small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, two with a large file in the volume,
+  one that only changes the mode of a folder,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

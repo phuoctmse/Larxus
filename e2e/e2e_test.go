@@ -76,6 +76,7 @@ func dockerfiles() map[string]string {
 		"large":    base + "ENV LARGE=/data/db ALSO_WRITE=/other/app/cache\n",
 		"leaks":    base + "ENV LARGE=/other/app/db ALSO_WRITE=/other/app/cache\n",
 		"large2":   base + "ENV LARGE=/data/db ALSO_WRITE=/other/cache\n",
+		"touches":  base + "COPY --chown=1000:1000 empty /tools\nCOPY app /tools/app\nENV CHMOD=/tools\n",
 		"leaks2":   base + "ENV LARGE=/other/db ALSO_WRITE=/other/index\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
@@ -474,6 +475,20 @@ func TestFindsDataThatLeftASmallFileInTheVolume(t *testing.T) {
 
 			checkBreaks(t, options, test.want, test.mentionedAs)
 		})
+	}
+}
+
+func TestAFolderWithAnotherModeIsNotMovedData(t *testing.T) {
+	options := compareOptions("large", "touches")
+	options.Write, options.Read = nil, nil
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := report.Checks[1]; got.Status != compare.OK {
+		t.Errorf("got %+v, want ok: only the mode of /tools changed", got)
 	}
 }
 

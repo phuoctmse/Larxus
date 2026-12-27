@@ -102,6 +102,10 @@ code cannot show.
   because that is the volume that keeps or loses it.
 - Docker's change list names every folder above a change. momus keeps the top
   of each new tree and the files that were modified in place.
+- A folder of the image that is listed as changed, with nothing listed below it, only
+  has another mode, owner or time. Its files come from the image, so it adds nothing to
+  the counts and the report does not name it. The archive says whether the place is a
+  folder. A new folder counts with all that is in it.
 - When three or more things were written in one folder, the folder is reported
   once.
 - Some places are expected to be thrown away and are ignored, such as `/tmp`,
@@ -129,6 +133,9 @@ code cannot show.
   It is also missed when the new image drops as much other data outside at the same
   time, or when another volume under test happens to grow by as much. `-write` and
   `-read` find those in `recreate`.
+- With a database whose logs are preallocated, the data itself can move out while more
+  than half stays in the volume: with `mysql:8.4`, 102.8 of 195.5 MB stayed, and
+  `recreate` finds it with `-write` and `-read`.
 - A harmless change can still trip it: an image that preallocates much less in the
   volume and also unpacks programs, or changes the owner of large files, outside it.
   A file that was only changed in place counts with its whole size.
@@ -281,6 +288,8 @@ code cannot show.
 - `leaks` and `leaks2` keep one small file in the volume and write 3 MB outside, where
   `large` and `large2` write only a small file. With `leaks` both write to the same new
   folder. With `leaks2` the folder is in the image and the file names differ.
+- `touches` changes only the mode of a folder that holds a file of the image, and
+  writes less to the volume than `large`.
 - Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a

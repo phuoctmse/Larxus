@@ -126,36 +126,40 @@ func (r *runner) tallyStrays(ctx context.Context, id string, mounts []engine.Con
 		return nil, err
 	}
 
-	outside := slices.DeleteFunc(written(changes), func(changed string) bool {
-		return isExpectedScratch(changed) || isMounted(changed, mounts)
+	outside := slices.DeleteFunc(written(changes), func(change engine.Change) bool {
+		return isExpectedScratch(change.Path) || isMounted(change.Path, mounts)
 	})
 
 	return r.appendStrays(ctx, id, strays, outside, mounts)
 }
 
-func (r *runner) anonymousVolumes(mounts []engine.ContainerMount) []string {
-	var paths []string
+func (r *runner) anonymousVolumes(mounts []engine.ContainerMount) []engine.Change {
+	var volumes []engine.Change
 
 	for _, mount := range mounts {
 		if mount.Type == "volume" && !slices.Contains(r.options.Volumes, mount.Destination) {
-			paths = append(paths, mount.Destination)
+			volumes = append(volumes, engine.Change{Path: mount.Destination, Kind: engine.Added})
 		}
 	}
 
-	return paths
+	return volumes
 }
 
 func (r *runner) appendStrays(
-	ctx context.Context, id string, strays []Stray, paths []string, mounts []engine.ContainerMount,
+	ctx context.Context, id string, strays []Stray, places []engine.Change, mounts []engine.ContainerMount,
 ) ([]Stray, error) {
-	for _, place := range paths {
-		files, err := r.filesIn(ctx, id, place, mounts)
+	for _, place := range places {
+		files, err := r.filesIn(ctx, id, place.Path, mounts)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", place, err)
+			return nil, fmt.Errorf("reading %s: %w", place.Path, err)
 		}
 
-		if tally := tallyBelow(place, files, mounts); tally.Files > 0 {
-			strays = append(strays, Stray{Tally: tally, Path: place})
+		if place.Kind == engine.Modified && files[place.Path].Folder {
+			continue
+		}
+
+		if tally := tallyBelow(place.Path, files, mounts); tally.Files > 0 {
+			strays = append(strays, Stray{Tally: tally, Path: place.Path})
 		}
 	}
 
@@ -206,7 +210,7 @@ func group(strays []Stray) []Stray {
 	return grouped
 }
 
-func written(changes []engine.Change) []string {
+func written(changes []engine.Change) []engine.Change {
 	slices.SortFunc(changes, func(a, b engine.Change) int { return strings.Compare(a.Path, b.Path) })
 
 	added, hasChangedEntries := map[string]bool{}, map[string]bool{}
@@ -219,16 +223,16 @@ func written(changes []engine.Change) []string {
 		hasChangedEntries[path.Dir(change.Path)] = true
 	}
 
-	var paths []string
+	var places []engine.Change
 
 	for _, change := range changes {
 		topOfNewTree := change.Kind == engine.Added && !added[path.Dir(change.Path)]
 		modifiedInPlace := change.Kind == engine.Modified && !hasChangedEntries[change.Path]
 
 		if topOfNewTree || modifiedInPlace {
-			paths = append(paths, change.Path)
+			places = append(places, change)
 		}
 	}
 
-	return paths
+	return places
 }
