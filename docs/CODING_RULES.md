@@ -60,7 +60,7 @@ The reasons behind the design are in [DESIGN.md](DESIGN.md).
 | --- | --- |
 | No comments in shell, PowerShell, YAML and TOML. A `#!` first line stays. | `TestRepositoryHasNoComments` |
 | Shell passes shellcheck with every check on. | shellcheck |
-| PowerShell passes PSScriptAnalyzer and parses in 5.1 and 7. | PSScriptAnalyzer |
+| PowerShell passes PSScriptAnalyzer and parses in 5.1 and 7. | `scripts/analyze.ps1` |
 | `scripts/dev.ps1` works in Windows PowerShell 5.1 and PowerShell 7. | review |
 | A script removes only what it created. | review |
 

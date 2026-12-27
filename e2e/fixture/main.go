@@ -20,6 +20,7 @@ import (
 
 const (
 	ownerOnly     = 0o600
+	ownFolder     = 0o700
 	readableByAll = 0o644
 	writableByAll = 0o777
 	hungryMemory  = 128 << 20
@@ -37,7 +38,11 @@ func main() {
 }
 
 func run(ctx context.Context, name string, args []string) error {
-	folder := os.Getenv("DATA")
+	folder, err := dataFolder()
+	if err != nil {
+		return err
+	}
+
 	stored := filepath.Join(folder, "value")
 
 	if name == "sh" {
@@ -60,6 +65,17 @@ func run(ctx context.Context, name string, args []string) error {
 	default:
 		return fmt.Errorf("unknown command %s", args[0])
 	}
+}
+
+func dataFolder() (string, error) {
+	folder := os.Getenv("DATA")
+	if os.Getenv("BY_HOSTNAME") == "" {
+		return folder, nil
+	}
+
+	hostname, err := os.Hostname()
+
+	return filepath.Join(folder, hostname), err
 }
 
 func isShared() bool { return os.Getenv("SHARED") != "" }
@@ -148,6 +164,10 @@ func failOnceStored(file string) error {
 }
 
 func prepare(folder string) error {
+	if err := os.MkdirAll(folder, ownFolder); err != nil {
+		return err
+	}
+
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
 			return err

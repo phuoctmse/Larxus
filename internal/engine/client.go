@@ -135,6 +135,7 @@ type Mount struct {
 
 type Spec struct {
 	Name, Image, User, Network string
+	Hostname                   string
 	Env, Command               []string
 	Mounts                     []Mount
 	ReadOnly                   bool
@@ -150,7 +151,7 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 	var container created
 
 	body := map[string]any{
-		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
+		"Image": spec.Image, "Env": spec.Env, "User": spec.User, "Hostname": spec.Hostname,
 		labelsField: c.labels(),
 		"HostConfig": map[string]any{
 			"NetworkMode": spec.Network, "Mounts": spec.Mounts,
