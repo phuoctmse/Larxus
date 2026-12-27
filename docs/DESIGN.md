@@ -241,8 +241,12 @@ code cannot show.
   is hidden too, but the rest of the line stays.
 - In the output a value in quotes ends at the end of its line at the latest. A quote
   that was cut off would otherwise hide the rest of the log.
-- In `app:password@tcp(db:3306)/shop` the password ends at the last `@` that has a
-  protocol and `(` behind it.
+- In `app:password@tcp(db:3306)/shop` the password ends at the last `@` that has `(`
+  behind it, with or without a protocol between them. If there is none, as in
+  `app:password@/shop`, it ends at the last `@/`. A value such as
+  `src:/data@/backup` or `https://web/@/start` looks like that too. So a password in
+  the short form must not start with `/`, and in neither form with `//`. Otherwise
+  `/data` or the host would be hidden in the whole report.
 - Each line of a value with several lines, such as a private key, is hidden on its
   own too. Logs and output are cut to a few lines before they reach the masker,
   so the whole value may not be there. Lines under four characters stay visible.
@@ -264,6 +268,13 @@ code cannot show.
     escaped or in quotes, also when it is in braces
   - a password in quotes that has a backslash right before a quote, because that may
     be an escape or the end
+  - a password behind `=` and a space, as in `password= secret`, because the next
+    name in `password= dbname=shop` must stay readable. With a space on both sides
+    of the `=` it is hidden.
+  - a password in a form like `app:password@tcp(db)/shop` when the user name has an
+    `@` or `/`, when the value holds several of them, or when the password starts
+    with `/` and `@/` follows it. Without `(` or `/` right after the `@`, as in
+    `app:password@db/shop`, it is not found either: a mail address looks the same.
   - the start of a secret where the output was cut after 64 KiB
   - a piece of a password in an error, such as `invalid URL escape "%se"`
   - a password under four characters that stands alone

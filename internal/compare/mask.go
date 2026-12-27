@@ -27,9 +27,9 @@ var (
 	passwordParameter = regexp.MustCompile(
 		`(?is)((?:password|passwd|pwd|secret|token)(?:=|[ \t]+=[ \t]*))` +
 			`(?:(\\*")(?:\\""\w|""|\\.?|[^"\\])+|(\\*')(?:\\''\w|''|\\.?|[^'\\])+|(?:\\[ \t]|["']\w|[^\s&;"'])+)`)
-	escapedChar    = regexp.MustCompile(`\\([\\'" \t])`)
-	doubledQuote   = regexp.MustCompile(`(')'|(")"`)
-	protocolInHost = regexp.MustCompile(`(?s)^[^:@/]*:(.+)@[a-zA-Z0-9]+\(`)
+	escapedChar  = regexp.MustCompile(`\\([\\'" \t])`)
+	doubledQuote = regexp.MustCompile(`(')'|(")"`)
+	userPassword = regexp.MustCompile(`(?s)^[^:@/]*:(?:(/?[^/].*)@[\w.+-]*\(|([^/].*)@/)`)
 )
 
 func newMasker(env []string) func(string) string {
@@ -216,8 +216,8 @@ func passwordEnd(rest string) int {
 func connectionPasswords(value string) []string {
 	var passwords []string
 
-	if found := protocolInHost.FindStringSubmatch(value); found != nil {
-		passwords = append(passwords, found[1])
+	if found := userPassword.FindStringSubmatch(value); found != nil {
+		passwords = append(passwords, found[1]+found[2])
 	}
 
 	for _, found := range passwordParameter.FindAllStringSubmatch(value, -1) {

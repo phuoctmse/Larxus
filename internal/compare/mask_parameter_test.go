@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,15 +77,49 @@ func TestHidesAPasswordParameter(t *testing.T) {
 			"more than one, and twice in a line", "password=firstPW sslpassword=secondPW",
 			"a password=firstPW b password=firstPW c secondPW d firstPW", "a password=*** b password=*** c *** d ***",
 		},
-		{
-			"host with a protocol", "app:se@cret:/PW@tcp(db:3306)/shop",
-			"app:se@cret:/PW@tcp(db:3306)/other, app tried se@cret:/PW", "app:***@tcp(db:3306)/other, app tried ***",
-		},
-		{
-			"host with a protocol, short", "app:$P@unix(/run/db.sock)/shop",
-			"app:$P@unix(/run/db.sock)/other", "app:***@unix(/run/db.sock)/other",
-		},
 	})
+}
+
+func TestHidesThePasswordBeforeAProtocolOrADatabase(t *testing.T) {
+	t.Parallel()
+
+	passwords := []string{"hunter2x", "$P", "se@cret:/PW", "hun(ter)2x", "hunt@/er2x", "hunter 2x"}
+
+	for host, more := range map[string][]string{
+		"@tcp(db:3306)/shop?mail=me@/x": {"/hunter2x"},
+		"@unix(/run/db.sock)/shop":      {"/hunter2x"},
+		"@(db:3306)/shop":               {"/hunter2x"},
+		"@cloud-sql(db)/shop":           {"/hunter2x"},
+		"@my.proto+tls_1(db)/shop":      {"/hunter2x"},
+		"@/shop":                        nil,
+	} {
+		for _, password := range slices.Concat(passwords, more) {
+			other := strings.Replace(host, "shop", "other", 1)
+
+			mask := newMasker([]string{"CONNECTION=app:" + password + host})
+
+			got := mask("app:" + password + other + ", tried " + password)
+			if want := "app:***" + other + ", tried ***"; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		}
+	}
+}
+
+func TestShowsPartsOfAValueThatIsNoConnectionString(t *testing.T) {
+	t.Parallel()
+
+	const printed = "both write to /data and /work/lib, me and bob see http://web/other and scope/other on 5432"
+
+	for _, value := range []string{
+		"me@example.org", "mail:me@example.org", "mail:me@example.org/x", "Bob:<me@example.org> (bob)", "me@/data",
+		"/srv/data:me@/x", "src:/data@/backup", "C:/work/@/app", "http://web/@/start", "http://web/@bob(5432)/x",
+		"npm:@scope/lib", "web:5432/data",
+	} {
+		if got := newMasker([]string{"SETTING=" + value})(printed); got != printed {
+			t.Errorf("%s: got %q", value, got)
+		}
+	}
 }
 
 func TestHidesAQuotedPasswordParameter(t *testing.T) {

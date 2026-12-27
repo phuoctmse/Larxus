@@ -47,9 +47,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   database name made the report show the password. 0.1.0 has this problem too.
 - Every password is hidden when a value holds more than one URL.
 - A password in a parameter of a URL or in a connection string is hidden, as in
-  `?password=...`, `host=db password=...` and `app:...@tcp(db:3306)/shop`. What
-  follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=` in the output is
-  hidden even when it is not from `-e`.
+  `?password=...`, `host=db password=...`, `app:...@tcp(db:3306)/shop` and
+  `app:...@/shop`. What follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=`
+  in the output is hidden even when it is not from `-e`.
 - A value from `-e` is also hidden when an image prints it URL-encoded.
 - momus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
   password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
