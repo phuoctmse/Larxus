@@ -221,6 +221,11 @@ func TestJudgePlacement(t *testing.T) {
 			seen.oldFacts.Volumes = nil
 			seen.oldFacts.Strays = stray
 		}, Skip, "wrote nothing to /data, but to /var/db (2 files, 10 B); name the right folder with -v"},
+		{"the old image wrote only elsewhere, the new one much more", func(seen *situation) {
+			seen.oldFacts.Volumes = nil
+			seen.oldFacts.Strays = strayOf("/var/db", 5*megabyte)
+			seen.newFacts.Strays = strayOf("/var/db", 12*megabyte)
+		}, Skip, "wrote nothing to /data, but to /var/db (1 files, 5.0 MB); name the right folder with -v"},
 		{"unused volumes and data elsewhere", func(seen *situation) {
 			seen.oldFacts.Volumes = nil
 			seen.newFacts.Strays = stray

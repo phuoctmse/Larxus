@@ -62,21 +62,17 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 	}
 
 	places := placesOutside(oldFacts.Strays, newFacts.Strays)
-	lost := append(emptiedVolumes(oldFacts, newFacts, volumes), volumesMovedOut(oldFacts, newFacts, volumes, places)...)
+	emptied := emptiedVolumes(oldFacts, newFacts, volumes)
+	moved := volumesMovedOut(oldFacts, newFacts, volumes)
 
-	if len(lost) > 0 {
-		detail := strings.Join(lost, "; ")
-		if instead := listPlaces(places, place.mayHoldMovedData); len(instead) > 0 {
-			detail += "; it wrote to " + strings.Join(instead, ", ") + " instead, which is deleted with the container"
-		}
-
-		return checkf(checkPlacement, Break, "%s", detail)
+	if len(emptied)+len(moved) > 0 {
+		return checkf(checkPlacement, Break, "%s", describeLoss(emptied, moved, places))
 	}
 
-	return judgeKeptPlacement(oldFacts, volumes, listPlaces(places, place.isWorthANote))
+	return judgeKeptPlacement(oldFacts, volumes, places)
 }
 
-func judgeKeptPlacement(oldFacts Facts, volumes, elsewhere []string) Check {
+func judgeKeptPlacement(oldFacts Facts, volumes []string, places []place) Check {
 	var unused []string
 
 	for _, volume := range volumes {
@@ -84,6 +80,13 @@ func judgeKeptPlacement(oldFacts Facts, volumes, elsewhere []string) Check {
 			unused = append(unused, volume)
 		}
 	}
+
+	isListed := place.isWorthANote
+	if len(unused) == len(volumes) {
+		isListed = place.isNew
+	}
+
+	elsewhere := listPlaces(places, isListed)
 
 	switch {
 	case len(elsewhere) > 0:

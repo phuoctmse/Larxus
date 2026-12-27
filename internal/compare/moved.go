@@ -1,6 +1,11 @@
 package compare
 
-import "fmt"
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 const (
 	leastMovedBytes = megabyte
@@ -25,6 +30,10 @@ func (p place) String() string {
 
 func (p place) growth() int64 { return max(p.Bytes-p.oldBytes, 0) }
 
+func (p place) isNew() bool { return !p.known }
+
+func (p place) grew() bool { return !p.known || p.growth() > 0 }
+
 func (p place) mayHoldMovedData() bool { return !p.known || p.growth() >= leastMovedBytes }
 
 func (p place) isWorthANote() bool {
@@ -33,22 +42,35 @@ func (p place) isWorthANote() bool {
 
 func placesOutside(oldStrays, newStrays []Stray) []place {
 	places := make([]place, 0, len(newStrays))
-
 	for _, stray := range newStrays {
-		found := place{Stray: stray}
+		places = append(places, place{Stray: stray})
+	}
 
-		for _, old := range oldStrays {
-			found.known = found.known || old.Path == stray.Path
-
-			if isUnder(old.Path, stray.Path) || isUnder(stray.Path, old.Path) {
-				found.oldBytes += old.Bytes
-			}
+	for _, old := range oldStrays {
+		at := slices.IndexFunc(places, func(found place) bool { return found.Path == old.Path })
+		if at >= 0 {
+			places[at].known = true
+		} else {
+			at = slices.IndexFunc(places, func(found place) bool {
+				return isUnder(old.Path, found.Path) || isUnder(found.Path, old.Path)
+			})
 		}
 
-		places = append(places, found)
+		if at >= 0 {
+			places[at].oldBytes += old.Bytes
+		}
 	}
 
 	return places
+}
+
+func bytesIn(strays []Stray) int64 {
+	var total int64
+	for _, stray := range strays {
+		total += stray.Bytes
+	}
+
+	return total
 }
 
 func listPlaces(places []place, isListed func(place) bool) []string {
@@ -61,6 +83,26 @@ func listPlaces(places []place, isListed func(place) bool) []string {
 	}
 
 	return shorten(listed)
+}
+
+func describeLoss(emptied, moved []string, places []place) string {
+	loss := strings.Join(slices.Concat(emptied, moved), "; ")
+
+	isListed := place.mayHoldMovedData
+	if len(moved) > 0 {
+		isListed = place.grew
+	}
+
+	byGrowth := slices.SortedStableFunc(slices.Values(places), func(a, b place) int {
+		return cmp.Compare(b.growth(), a.growth())
+	})
+
+	instead := listPlaces(byGrowth, isListed)
+	if len(instead) == 0 {
+		return loss
+	}
+
+	return loss + "; it wrote to " + strings.Join(instead, ", ") + " instead, which is deleted with the container"
 }
 
 func newPlaces(oldStrays, newStrays []Stray) []string {
@@ -81,10 +123,10 @@ func emptiedVolumes(oldFacts, newFacts Facts, volumes []string) []string {
 	return emptied
 }
 
-func volumesMovedOut(oldFacts, newFacts Facts, volumes []string, places []place) []string {
+func volumesMovedOut(oldFacts, newFacts Facts, volumes []string) []string {
 	var (
-		missing, outside int64
-		moved            []string
+		missing int64
+		moved   []string
 	)
 
 	for _, volume := range volumes {
@@ -102,12 +144,7 @@ func volumesMovedOut(oldFacts, newFacts Facts, volumes []string, places []place)
 		}
 	}
 
-	for _, found := range places {
-		if found.mayHoldMovedData() {
-			outside += found.growth()
-		}
-	}
-
+	outside := bytesIn(newFacts.Strays) - bytesIn(oldFacts.Strays)
 	if missing < leastMovedBytes || outside*largeChange < missing {
 		return nil
 	}

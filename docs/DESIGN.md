@@ -112,11 +112,13 @@ code cannot show.
   - The new image keeps less than half of what the old one kept in that volume, and
     at least 1 MB is missing.
   - Outside the volumes, the new image writes at least half as much more as is
-    missing. A place that the old image also wrote to counts from 1 MB of growth.
+    missing. This compares the totals of both images, not each place: a folder with a
+    version or a random name in it is a new place, but holds nothing more.
 - What another volume under test gained is taken off what is missing, because data
   that moved between two volumes is still kept.
 - A known place that grew by at least 1 MB, to at least twice its size, without data
-  missing from a volume is a note.
+  missing from a volume is a note. When the old image wrote nothing to any volume, the
+  advice to name the right folder with `-v` matters more, and the check stays a skip.
 - Half is generous on purpose. Versions preallocate files and rotate logs
   differently, so sizes alone prove little, and a false break costs trust. Two things
   must happen at once: the volume shrinks and another place grows. Under 1 MB, an
@@ -124,7 +126,9 @@ code cannot show.
 - The accepted limit of that: moved data is missed when it is under 1 MB, as with an
   image that has little data yet, when more than half stays in the volume, for
   example a large preallocated log, or when it is compressed to less than half.
-  `-write` and `-read` find those in `recreate`.
+  It is also missed when the new image drops as much other data outside at the same
+  time, or when another volume under test happens to grow by as much. `-write` and
+  `-read` find those in `recreate`.
 - A harmless change can still trip it: an image that preallocates much less in the
   volume and also unpacks programs, or changes the owner of large files, outside it.
   A file that was only changed in place counts with its whole size.

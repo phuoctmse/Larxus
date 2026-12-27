@@ -90,6 +90,45 @@ func TestJudgeMovedDataWithTwoVolumes(t *testing.T) {
 	})
 }
 
+func TestJudgeMovedDataCountsTheTotalOutside(t *testing.T) {
+	t.Parallel()
+
+	setup := func(oldVolume, newVolume int64, oldStrays, newStrays []Stray) func(seen *situation) {
+		return func(seen *situation) {
+			moving(oldVolume, newVolume, 0, 0)(seen)
+			seen.oldFacts.Strays, seen.newFacts.Strays = oldStrays, newStrays
+		}
+	}
+
+	const small = megabyte - 1
+
+	expectCases(t, checkPlacement, []judgeCase{
+		{"a folder has the version in its name", setup(8*megabyte, 2*megabyte,
+			strayOf("/opt/app-1.0", 12*megabyte), strayOf("/opt/app-1.1", 12*megabyte)), Note, "also writes"},
+		{"the total outside fell", setup(8*megabyte, 2,
+			strayOf("/opt/app-1.0", 50*megabyte), strayOf("/opt/app-1.1", 10*megabyte)), Note, "also writes"},
+		{
+			"the version changed and the data moved", setup(8*megabyte, 2, strayOf("/opt/app-1.0", 12*megabyte),
+				slices.Concat(strayOf("/opt/app-1.1", 12*megabyte), strayOf("/srv/db", 8*megabyte))), Break,
+			"/srv/db (1 files, 8.0 MB)",
+		},
+		{
+			"a place was split", setup(8*megabyte, 100, strayOf("/srv", 10*megabyte),
+				slices.Concat(strayOf("/srv/a", 9*megabyte), strayOf("/srv/db", 8*megabyte))), Break,
+			"it wrote to /srv/db (1 files, 8.0 MB), /srv/a",
+		},
+		{
+			"a place inside another one", setup(8*megabyte, 100,
+				slices.Concat(strayOf("/srv/x/y", 9*megabyte), strayOf("/srv", megabyte)),
+				slices.Concat(strayOf("/srv/x/y", 9*megabyte), strayOf("/srv", 9*megabyte))), Break,
+			"it wrote to /srv (1 files, 9.0 MB; 1.0 MB on the old image) instead",
+		},
+		{"known places grew by a little each", setup(megabyte+1, 1,
+			slices.Concat(strayOf("/a", 1), strayOf("/b", 1)),
+			slices.Concat(strayOf("/a", small), strayOf("/b", small))), Break, "it wrote to /a (1 files, 1024.0 KB"},
+	})
+}
+
 func TestGrowthOutside(t *testing.T) {
 	t.Parallel()
 
@@ -108,6 +147,10 @@ func TestGrowthOutside(t *testing.T) {
 			[]int64{3},
 		},
 		{"files that were grouped", strayOf("/srv", 2), strayOf("/srv/a", 5), []int64{3}},
+		{
+			"one place that was split", strayOf("/srv", 7), slices.Concat(strayOf("/srv/a", 5), strayOf("/srv/b", 4)),
+			[]int64{0, 4},
+		},
 		{"a similar name", strayOf("/srv", 2), strayOf("/srv2", 5), []int64{5}},
 	} {
 		var got []int64
