@@ -43,6 +43,12 @@ jobs:
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6
         with:
           version: v2.16.0
+      - name: golangci-lint for Windows
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6
+        env:
+          GOOS: windows
+        with:
+          version: v2.16.0
       - name: configuration without the e2e tag
         run: sed '/build-tags/d' .golangci.yml >.golangci.no-e2e.yml
       - name: golangci-lint without the e2e tag
