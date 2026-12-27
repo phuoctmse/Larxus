@@ -152,11 +152,12 @@ func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 }
 
 func (in *input) addEnv(options *compare.Options) error {
-	for _, variable := range in.env {
+	for i, variable := range in.env {
 		if !strings.Contains(variable, "=") {
 			value, ok := os.LookupEnv(variable)
 			if !ok {
-				return fmt.Errorf("-e %s: not set in your shell", variable)
+				return fmt.Errorf("the %s -e has no = and is not the name of a variable that is set in your shell; "+
+					"write NAME=value, or NAME to take it from your shell", ordinal(i+1))
 			}
 
 			variable += "=" + value
@@ -169,9 +170,9 @@ func (in *input) addEnv(options *compare.Options) error {
 }
 
 func (in *input) addVolumes(options *compare.Options) error {
-	for _, volume := range in.volumes {
+	for i, volume := range in.volumes {
 		if err := compare.CheckVolume(volume); err != nil {
-			return err
+			return fmt.Errorf("the %s -v: %w", ordinal(i+1), err)
 		}
 
 		target := path.Clean(volume)
@@ -181,6 +182,23 @@ func (in *input) addVolumes(options *compare.Options) error {
 	}
 
 	return nil
+}
+
+func ordinal(number int) string {
+	digits := strconv.Itoa(number)
+
+	switch {
+	case strings.HasSuffix(digits, "11"), strings.HasSuffix(digits, "12"), strings.HasSuffix(digits, "13"):
+		return digits + "th"
+	case strings.HasSuffix(digits, "1"):
+		return digits + "st"
+	case strings.HasSuffix(digits, "2"):
+		return digits + "nd"
+	case strings.HasSuffix(digits, "3"):
+		return digits + "rd"
+	default:
+		return digits + "th"
+	}
 }
 
 func (in *input) addCommands(options *compare.Options) error {

@@ -51,6 +51,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=` in the output is
   hidden even when it is not from `-e`.
 - A value from `-e` is also hidden when an image prints it URL-encoded.
+- momus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
+  password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
+  `-v` it is instead.
 
 ## [0.1.0] - 2026-12-26
 

@@ -249,6 +249,10 @@ code cannot show.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole. Their decoded length counts. Otherwise the encoded first part of a
   password could come before the whole password, and the rest would stay visible.
+- momus does not repeat a value that it refuses. A password can stand there by
+  mistake, as in `-e PASSWORD:hunter2`, and the masker does not know it. So the
+  message for `-e` and `-v` says which one is wrong by its position, and the one for
+  `DOCKER_HOST` leaves out the value.
 - These secrets can still be shown:
   - one that the image prints in another form, such as base64, a hash or with JSON
     escapes like `\"` and `\u0026`
@@ -266,6 +270,13 @@ code cannot show.
   - a password in a URL that has a separator and `scheme://` in it, because it looks
     like the next URL of a list
   - an encoded value that is not in a URL or a parameter, when the image decodes it
+  - one that was typed where an image name belongs: `-e PASSWORD= hunter2 old` makes
+    `hunter2` the old image. momus cannot tell a password from an image name, and
+    people need to see which image is missing.
+  - one in the wrong place that Go's `flag` package or Docker refuses, such as
+    `-memory hunter2` or `-user hunter2`: their messages repeat the value
+  - one in the path of a `unix://` or `npipe://` address in `DOCKER_HOST`: when Docker
+    does not answer there, people need to see which address was tried
 
 ## Docker API
 

@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -37,14 +37,14 @@ func parseHost(host string) (endpoint, error) {
 
 	pipe, ok := strings.CutPrefix(host, pipeScheme)
 	if !ok {
-		return endpoint{}, fmt.Errorf("DOCKER_HOST=%s: only unix:// and, on Windows, npipe:// are supported", host)
+		return endpoint{}, errors.New("DOCKER_HOST: only unix:// and, on Windows, npipe:// are supported")
 	}
 
 	pipe = strings.ReplaceAll(pipe, "/", `\`)
 
 	name, ok := strings.CutPrefix(pipe, pipePrefix)
 	if !ok || name == "" || strings.Contains(name, `\`) {
-		return endpoint{}, fmt.Errorf("DOCKER_HOST=%s: want a pipe on this machine, as in npipe:////./pipe/NAME", host)
+		return endpoint{}, errors.New("DOCKER_HOST: want a pipe on this machine, as in npipe:////./pipe/NAME")
 	}
 
 	return endpoint{pipe, dialPipe}, nil

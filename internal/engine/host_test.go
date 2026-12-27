@@ -32,6 +32,7 @@ func TestParseHostRefusesOtherHosts(t *testing.T) {
 	for host, want := range map[string]string{
 		"tcp://127.0.0.1:2375":                    unsupported,
 		"ssh://user@server":                       unsupported,
+		"tcp://user:hunter2@server:2375":          unsupported,
 		"/var/run/docker.sock":                    unsupported,
 		"npipe:////server/pipe/docker_engine":     notLocal,
 		"npipe:////./pipe/../UNC/server/pipe/any": notLocal,
@@ -42,7 +43,7 @@ func TestParseHostRefusesOtherHosts(t *testing.T) {
 		"npipe://":                                notLocal,
 	} {
 		_, err := parseHost(host)
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "DOCKER_HOST="+host) {
+		if err == nil || !strings.HasPrefix(err.Error(), "DOCKER_HOST: ") || !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("%s: got error %v, want %q", host, err, want)
 		}
 	}
