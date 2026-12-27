@@ -521,6 +521,46 @@ func TestJudgeANewWarningOnOldData(t *testing.T) {
 	}
 }
 
+func TestFailOnWarningLooksForAWarningThatTheOldImageNeverPrinted(t *testing.T) {
+	t.Parallel()
+
+	const alsoPrints = "the new image reads data written by the old one, but also prints: "
+
+	for _, test := range []struct {
+		name                           string
+		oldRead, oldReadAgain, newRead string
+		withFlag                       Status
+		byDefaultNames, withFlagNames  string
+	}{
+		{"known from the restart of the old image", "", "recovered", "recovered", Note, "recovered", "recovered"},
+		{"one of two known warnings", "one\ntwo", "one\ntwo", "one", Note, "one", "one"},
+		{"known warnings in another order", "one\ntwo", "one\ntwo", "two\none", Note, "two", "two"},
+		{"a known warning more often", "one\ntwo", "one\ntwo", "one\ntwo\none\ntwo\none", Note, "one", "one"},
+		{"known, with other white space", "one\n  two", "one\n  two", "two\n\n  one", Note, "two", "two"},
+		{"a new warning after a known one", "one", "one", "one\nindex damaged", Break, "one", "index damaged"},
+		{
+			"a new warning after one from the restart", "", "recovered", "recovered\nindex damaged\nHINT",
+			Break, "recovered", "index damaged",
+		},
+	} {
+		for failOnWarning, want := range map[bool]Check{
+			false: {checkOldData, Note, alsoPrints + test.byDefaultNames},
+			true:  {checkOldData, test.withFlag, alsoPrints + test.withFlagNames},
+		} {
+			seen := healthy()
+			seen.oldFacts.Read = answeredWithWarning("42", test.oldRead)
+			seen.oldFacts.ReadAgain = answeredWithWarning("42", test.oldReadAgain)
+			seen.result.read = answeredWithWarning("42", test.newRead)
+			seen.options.FailOnWarning = failOnWarning
+
+			got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+			if got != want {
+				t.Errorf("%s, FailOnWarning %t: got %+v, want %+v", test.name, failOnWarning, got, want)
+			}
+		}
+	}
+}
+
 func TestJudgeKeptDataIgnoresFailOnWarning(t *testing.T) {
 	t.Parallel()
 

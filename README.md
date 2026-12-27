@@ -106,9 +106,10 @@ example, the old image itself does not start).
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
 
-A warning that `-read` prints on standard error on the old data, and that the old
-image did not print, is a note too. With `-fail-on-warning` it is a break of
-`old data`, so the exit code is `1`:
+When `-read` prints other warnings on the old data than it did on the old image, that
+is a note too. With `-fail-on-warning` it is a break of `old data`, with exit code `1`,
+if a line of them is new: the old image printed it neither at first nor after its
+container was recreated. Warnings are what the command prints on standard error.
 
 ```sh
 momus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
@@ -164,14 +165,16 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - A new image can damage old data and only warn about it. `-read` checks only the
   lines it prints, so a damaged index stays hidden when `-read` just lists the data.
   A `-read` that looks each value up through the index finds more.
+- momus keeps the first 64 KiB of what `-read` prints, warnings included. A warning
+  that comes after a longer list is not seen.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
 
 ## What it has been tested on
 
-- Twenty-five small images built `FROM scratch`: twelve broken in one way each,
-  three that break only under a limit, two for `-command`, one that only warns,
+- Twenty-six small images built `FROM scratch`: twelve broken in one way each,
+  three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read,
   three that behave alike and must raise nothing (`e2e/`).

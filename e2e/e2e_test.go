@@ -75,7 +75,8 @@ func dockerfiles() map[string]string {
 		"root":     base + "USER 0\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
-		"warns":    base + "ENV WARN=1\n",
+		"warns":    base + "ENV WARN=\"this value is old\"\n",
+		"alarmed":  base + "ENV WARN=\"this value is old;this disk is full\"\n",
 		"reversed": base + "ENV REVERSE=1\n",
 		"drops":    base + "ENV DROP=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
@@ -336,6 +337,40 @@ func TestNewWarningOnOldDataFailsOnlyWhenAsked(t *testing.T) {
 
 	options.Old, options.New = imageRef("warns"), imageRef("warns")
 	checkBreaks(t, options, nil, "")
+}
+
+func TestWarningsOfTheOldImageAreNotNew(t *testing.T) {
+	recovers := compareOptions("base", "base")
+	recovers.Env = []string{"RECOVER=1"}
+
+	for _, test := range []struct {
+		name        string
+		options     compare.Options
+		onlyBreaks  []string
+		mentionedAs string
+	}{
+		{"the old image warns after a restart too", recovers, nil, "but also prints: recovered"},
+		{"the old image warns more", compareOptions("alarmed", "warns"), nil, "but also prints: this value is old"},
+		{
+			"the new image warns more", compareOptions("warns", "alarmed"),
+			[]string{oldData},
+			"but also prints: this disk is full",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.options.FailOnWarning = true
+
+			report, err := runMomus(t, test.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			breaks, _ := breaksIn(report)
+			if !slices.Equal(breaks, test.onlyBreaks) || !strings.Contains(fmt.Sprint(report), test.mentionedAs) {
+				t.Errorf("breaks = %q, want %q and %q\n%+v", breaks, test.onlyBreaks, test.mentionedAs, report.Checks)
+			}
+		})
+	}
 }
 
 func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {

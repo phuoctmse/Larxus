@@ -178,11 +178,20 @@ code cannot show.
   gets a note, while a lookup through the index misses rows. momus sees only the lines
   that `-read` prints, so a `-read` that looks values up through the index finds more.
 - `-fail-on-warning` makes that note a break of `old data`. It is off by default,
-  because many warnings are harmless. It changes only the status: the comparison and
-  the text stay the same, and a note without a new warning stays a note. `recreate`
-  does not look at warnings, with or without it.
-- A warning is new when the standard error of `-read` differs from that of the old
-  image. A warning that both print, but with a time or an ID in it, counts as new too.
+  because many warnings are harmless. `recreate` does not look at warnings, with or
+  without it.
+- The note only says that standard error differs from what the old image printed at
+  its first `-read`. That is too weak for a break. So with the flag the lines are
+  compared, and only one that the old image never printed is a break, which then names
+  that line. Otherwise the note stays as it is.
+- Both answers of the old image count, the first and the one after its container was
+  recreated: some images say that they recovered whenever they start on existing data.
+  The order of the lines, white space around them and how often a line comes do not
+  matter. A warning with a time or an ID in it is another line each time, so it is new.
+- Standard output and standard error share the 64 KiB that the client keeps of an
+  answer. A warning after a longer list is not seen, by the note or by the flag. One
+  that was cut off only on the old image looks new. A `-read` that prints less avoids
+  both.
 - `-fail-on-warning` without `-read` is refused. It could never find anything, and a CI
   job would look stricter than it is.
 - If the old image prints nothing either, the exit code of `-read` is all there is
@@ -271,6 +280,8 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `alarmed` prints the warning of `warns` and one more. With `RECOVER`, `-read` warns
+  only when the image started after the value was stored, as after a restart.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to

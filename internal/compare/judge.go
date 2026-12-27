@@ -190,16 +190,21 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 }
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
-	check := judgeUsingOldData(oldFacts, newFacts, result, options)
-	if options.FailOnWarning && check.Status == Note && result.read.newWarning(oldFacts.Read) != "" {
+	warning, failure := result.read.newWarning(oldFacts.Read), ""
+	if options.FailOnWarning {
+		failure = oldFacts.warningNeverPrinted(result.read)
+	}
+
+	check := judgeUsingOldData(oldFacts, newFacts, result, options, cmp.Or(failure, warning))
+	if check.Status == Note && failure != "" {
 		check.Status = Break
 	}
 
 	return check
 }
 
-func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
-	check := judgeReadingOldData(oldFacts, result)
+func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options, warning string) Check {
+	check := judgeReadingOldData(oldFacts, result, warning)
 	if check.Status == Break || !result.ran || !oldFacts.Restarted {
 		return check
 	}
@@ -227,7 +232,7 @@ func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options
 	}
 }
 
-func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
+func judgeReadingOldData(oldFacts Facts, result upgrade, warning string) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
@@ -248,7 +253,7 @@ func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
 	case !result.read.showsSameLinesAs(oldFacts.Read):
 		return judgeOtherLines(oldFacts.Read, result.read)
 	default:
-		return judgeSameLines(oldFacts.Read, result.read)
+		return judgeSameLines(result.read.rearranged(oldFacts.Read), warning)
 	}
 }
 
@@ -278,10 +283,8 @@ func judgeOtherLines(oldRead, newRead Probe) Check {
 		"the new image starts but does not see data written by the old one (%s); %s", said(newRead), loss)
 }
 
-func judgeSameLines(oldRead, newRead Probe) Check {
+func judgeSameLines(change, warning string) Check {
 	const reads = "the new image reads data written by the old one"
-
-	change, warning := newRead.rearranged(oldRead), newRead.newWarning(oldRead)
 
 	switch {
 	case change != "" && warning != "":

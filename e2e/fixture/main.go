@@ -72,8 +72,8 @@ func show(file string) error {
 		return err
 	}
 
-	if os.Getenv("WARN") != "" {
-		fmt.Fprintln(os.Stderr, "this value is old")
+	if err := warn(file); err != nil {
+		return err
 	}
 
 	lines := strings.Split(string(value), "\n")
@@ -86,6 +86,32 @@ func show(file string) error {
 	}
 
 	fmt.Fprintln(os.Stdout, strings.Join(lines, "\n"))
+
+	return nil
+}
+
+func warn(file string) error {
+	if warnings := os.Getenv("WARN"); warnings != "" {
+		fmt.Fprintln(os.Stderr, strings.ReplaceAll(warnings, ";", "\n"))
+	}
+
+	if os.Getenv("RECOVER") == "" {
+		return nil
+	}
+
+	stored, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+
+	started, err := os.Stat(filepath.Join(filepath.Dir(file), "started"))
+	if err != nil {
+		return err
+	}
+
+	if started.ModTime().After(stored.ModTime()) {
+		fmt.Fprintln(os.Stderr, "recovered")
+	}
 
 	return nil
 }

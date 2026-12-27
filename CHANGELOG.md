@@ -6,8 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `-fail-on-warning` makes a new warning of `-read` on old data a break of `old data`,
-  with exit code 1. Without it, such a warning stays a note.
+- `-fail-on-warning` makes a warning of `-read` on old data that the old image never
+  printed a break of `old data`, with exit code 1. Without it, it stays a note.
 
 ### Changed
 
