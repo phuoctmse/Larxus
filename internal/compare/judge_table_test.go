@@ -966,6 +966,69 @@ func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
 	}
 }
 
+func TestJudgeSaysWhatChangedAfterTheContainerWasRecreated(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lost  = "DATA LOST: it was readable, then gone once the container was recreated ("
+		also  = "after the container was recreated, the -read command prints every line it printed before, and also: "
+		first = "the -read command prints nothing at first, and x once the container was recreated"
+		other = "the -read command printed nothing on standard output before the container was recreated, " +
+			"and other lines afterwards: w2; this line is gone: w1"
+	)
+
+	for _, test := range []struct {
+		name        string
+		read, again Probe
+		detail      string
+	}{
+		{"a line more", answered("a"), answered("a\nb"), also + "b"},
+		{"the same line more often", answered("a"), answered("a\na"), also + "a"},
+		{"another warning more", onlyWarned("w1"), onlyWarned("w1\nw2"), also + "w2"},
+		{"nothing at first", answered(""), answered("x"), first},
+		{"a warning only afterwards", answered(""), onlyWarned("x"), first},
+		{"another warning", onlyWarned("w1"), onlyWarned("w2"), other},
+		{"an answer replaces a warning", onlyWarned("w1"), answered("w2"), other},
+		{"another value", answered("42"), answered("0"), lost + "0)"},
+		{"a line is gone and another one comes", answered("a\nb"), answered("a\nc"), lost + "a)"},
+		{"no answer", answered("42"), answered(""), lost + "no output)"},
+		{"only a warning is left", answered("42"), onlyWarned("w1"), lost + "w1)"},
+		{"the whole answer on standard error is gone", onlyWarned("w1"), answered(""), lost + "no output)"},
+		{"a line of standard error is gone", onlyWarned("w1\nw2"), onlyWarned("w1"), lost + "w1)"},
+		{"the command fails", answered("a"), failed("a\nb"), lost + "a)"},
+	} {
+		seen := healthy()
+		seen.newFacts.Read, seen.newFacts.ReadAgain = test.read, test.again
+
+		got := judgeRecreate(seen.oldFacts, seen.newFacts, seen.options)
+		if want := (Check{Name: checkRecreate, Status: Break, Detail: test.detail}); got != want {
+			t.Errorf("%s: got %+v, want %+v", test.name, got, want)
+		}
+	}
+}
+
+func TestJudgeNamesWriteOnlyWhenItWasGiven(t *testing.T) {
+	t.Parallel()
+
+	const advice = "; if it stores data under its host name, set one with -hostname"
+
+	for _, test := range []struct {
+		write  Probe
+		detail string
+	}{
+		{answered(""), "the old image does not keep the -write data either" + advice},
+		{Probe{}, "the old image does not read the same from its own data either" + advice},
+	} {
+		seen := healthy()
+		seen.oldFacts.Write, seen.oldFacts.ReadAgain = test.write, answered("0")
+
+		got := judgeRecreate(seen.oldFacts, seen.newFacts, seen.options)
+		if want := (Check{Name: checkRecreate, Status: Skip, Detail: test.detail}); got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	}
+}
+
 func TestJudgeKeptDataInAnotherOrder(t *testing.T) {
 	t.Parallel()
 

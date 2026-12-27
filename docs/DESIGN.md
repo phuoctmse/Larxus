@@ -324,6 +324,13 @@ code cannot show.
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- When the two answers of the new image differ, `recreate` is a break. It says
+  `DATA LOST` when the command fails or a line that was read is gone. When every line is
+  still there and there are more, or nothing was on standard output at first and other
+  lines come afterwards, it says what changed instead. A line that changes by itself,
+  such as a time, cannot be told from a lost value and says `DATA LOST`. A new image
+  that prints only on standard error is still a break when its two reads differ, which
+  is a known limit.
 - Without `-write`, two empty answers prove nothing: there may never have been data to
   lose. `recreate` and `old data` are then skipped. This comes after every break, so a
   new image that fails, or cannot start on or write to the old data, is still found.

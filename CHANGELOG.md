@@ -69,6 +69,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which skips `recreate` too, and `old data` names a line of the old answer that is
   missing. A new image that prints nothing at all where the old one printed something
   is still a break, and so is a new line on standard error with `-fail-on-warning`.
+- `recreate` no longer says `DATA LOST` when `-read` only printed more after the
+  container was recreated, or other lines where it printed nothing on standard output
+  before. It says what changed, and it is still a break. Without `-write`, it no
+  longer names `-write` when the old image does not read the same from its own data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`

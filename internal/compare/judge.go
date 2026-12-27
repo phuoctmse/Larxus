@@ -142,6 +142,9 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 	case !oldFacts.Read.Ran:
 		return checkf(checkRecreate, Skip,
 			"both start again, but the data was not read back; add -write and -read")
+	case !oldFacts.keepsData() && !oldFacts.Write.Ran:
+		return checkf(checkRecreate, Skip, "the old image does not read the same from its own data either%s",
+			hostnameAdvice(options))
 	case !oldFacts.keepsData():
 		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either%s",
 			hostnameAdvice(options))
@@ -171,8 +174,7 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 		return checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
 			said(newFacts.Read))
 	case !newFacts.keepsData():
-		return checkf(checkRecreate, Break,
-			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(newFacts.ReadAgain))
+		return judgeChangedData(newFacts.Read, newFacts.ReadAgain)
 	case !newFacts.Read.showsSameAs(oldFacts.Read) && newFacts.Read.showsNothing(oldFacts.Read):
 		return checkf(checkRecreate, Break,
 			"the -read command prints no data on the new image (%s), but %s on the old one",
@@ -182,6 +184,28 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 			"both start again, but -read printed nothing on standard output; add -write")
 	default:
 		return compareKeptData(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
+	}
+}
+
+func judgeChangedData(read, again Probe) Check {
+	before, after := read.linesLike(read), again.linesLike(read)
+	missing, added := withoutEach(before, after), withoutEach(after, before)
+
+	switch {
+	case again.OK && len(missing) == 0 && read.Output == "":
+		return checkf(checkRecreate, Break,
+			"the -read command prints nothing at first, and %s once the container was recreated", said(again))
+	case again.OK && len(missing) == 0:
+		return checkf(checkRecreate, Break,
+			"after the container was recreated, the -read command prints every line it printed before, and also: %s",
+			shown(added[0]))
+	case again.OK && read.Stdout == "" && again.Output != "" && len(added) > 0:
+		return checkf(checkRecreate, Break,
+			"the -read command printed nothing on standard output before the container was recreated, "+
+				"and other lines afterwards: %s; this line is gone: %s", shown(added[0]), shown(missing[0]))
+	default:
+		return checkf(checkRecreate, Break,
+			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(again))
 	}
 }
 

@@ -415,7 +415,7 @@ func TestOtherWarningsWithoutAnAnswerAreNoBreak(t *testing.T) {
 	options := compareOptions("alarmed", "warns")
 	options.Write = []string{app, "put", ""}
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
