@@ -30,7 +30,7 @@ BREAK  old data        on data written by the old image, the new image exited wi
                        ...
                        2026-12-26T12:14:10.562586Z 1 [ERROR] [MY-014060] [Server] Invalid MySQL server upgrade: Cannot upgrade from 80413 to 261000. ...
 ...
-ok     ports           both listen on 3306
+ok     ports           both listen on 3306/tcp
 ok     user            both run as uid 999
 ok     shutdown        both stop on their own with exit code 0
 
@@ -108,7 +108,7 @@ ok     data placement  both write to /data
 ok     recreate        data survives in both
 ok     old data        the new image reads data written by the old one
 -      health command  add -health with the command from your Compose file
-ok     ports           both listen on 6379
+ok     ports           both listen on 6379/tcp
 ok     user            both run as uid 999
 ok     shutdown        both stop on their own with exit code 0
 
@@ -212,7 +212,7 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
-| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |
+| ports | a TCP or UDP port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | `-ready` or a `HEALTHCHECK` to be sure |
 
@@ -259,8 +259,12 @@ exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, 
 passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
 of several lines is not refused: it is split at the line ends too, into one command.
 
-The new image runs `-write` up to three times: once from empty, once after its
-container is recreated, and once on the old image's data.
+The new image runs `-write` up to three times, apart from the starts for ports below:
+once from empty, once after its container is recreated, and once on the old image's
+data.
+
+When only one image has a UDP port open, momus starts that image once or twice more,
+from empty and with the same commands, to see whether it always opens that port.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
 prints nothing on standard output on both, `recreate` and `old data` are skipped, also
@@ -307,6 +311,11 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
+- `ports` leaves out ports from 32768 up. It does not tell IPv4 from IPv6.
+- When an image opens a UDP port on only some starts, `ports` may leave that port out,
+  and names it then. It can also give a false break, even for an image against itself,
+  because the image that lacks the port is not started again.
+- `ports` is also skipped when a container has more than about 20,000 sockets.
 - `ports` is skipped for images that are neither amd64 nor arm64.
 - An old image that never opens a port needs `-ready` or a `HEALTHCHECK` for a result
   in `ports`.
@@ -316,12 +325,12 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-seven small images built `FROM scratch`: twelve broken in one way each,
+- Thirty-two small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, one that stores its data under its host name, one that starts
-  slowly,
-  three that behave alike and must raise nothing (`e2e/`).
+  slowly, five with UDP ports, three that behave alike and must raise nothing
+  (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on

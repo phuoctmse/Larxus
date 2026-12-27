@@ -846,6 +846,15 @@ func TestJudgePorts(t *testing.T) {
 		{"no ports", func(seen *situation) {
 			seen.oldFacts.Ports, seen.newFacts.Ports = nil, nil
 		}, OK, "neither listens on a reachable port"},
+		{"only the UDP port of a number closed", func(seen *situation) {
+			seen.oldFacts.Ports, seen.newFacts.Ports = []string{"53/tcp", "53/udp"}, []string{"53/tcp"}
+		}, Break, "the new image no longer listens on 53/udp"},
+		{"a port changed its protocol", func(seen *situation) {
+			seen.oldFacts.Ports, seen.newFacts.Ports = []string{"53/udp"}, []string{"53/tcp"}
+		}, Break, "the new image no longer listens on 53/udp"},
+		{"a UDP port opened", func(seen *situation) {
+			seen.newFacts.Ports = append(seen.newFacts.Ports, "53/udp")
+		}, Note, "the new image also listens on 53/udp"},
 	})
 }
 

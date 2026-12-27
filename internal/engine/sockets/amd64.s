@@ -30,6 +30,15 @@ start:
 	js fail
 	lea rsi, [rip + tcp6]
 	call copy
+	lea rsi, [rip + mark]
+	mov edx, offset end - mark
+	call print
+	lea rsi, [rip + udp]
+	call copy
+	test eax, eax
+	js fail
+	lea rsi, [rip + udp6]
+	call copy
 	xor edi, edi
 	jmp quit
 fail:
@@ -55,11 +64,13 @@ next:
 	test eax, eax
 	jle return
 	mov edx, eax
-	mov edi, 1
 	mov rsi, rbp
+	call print
+	jmp next
+print:
+	mov edi, 1
 	mov eax, 1
 	syscall
-	jmp next
 return:
 	ret
 
@@ -67,4 +78,10 @@ tcp:
 	.asciz "/proc/net/tcp"
 tcp6:
 	.asciz "/proc/net/tcp6"
+udp:
+	.asciz "/proc/net/udp"
+udp6:
+	.asciz "/proc/net/udp6"
+mark:
+	.ascii "udp\n"
 end:
