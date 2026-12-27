@@ -269,11 +269,10 @@ exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, 
 passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
 of several lines is not refused: it is split at the line ends too, into one command.
 
-The new image runs `-write` up to three times, apart from the starts for ports below:
-once from empty, once after its container is recreated, and once on the old image's
-data. The old image runs it once. It may run it a second time, on volumes of its own that
-are thrown away, when the new image exited: larxus then looks whether the old one exits
-too.
+Apart from the starts for ports below, the new image runs `-write` up to three times and
+the old image once. The new image runs it from empty, after its container is recreated,
+and on the old image's data. When the new image exited, the old one may run it a second
+time, on volumes of its own that are thrown away: larxus then looks whether it exits too.
 
 When only one image has a UDP port open, larxus starts that image once or twice more,
 from empty and with the same commands, to see whether it always opens that port.

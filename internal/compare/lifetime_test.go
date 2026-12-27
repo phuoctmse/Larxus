@@ -85,6 +85,25 @@ func TestExitOfBothBlamesNoNewImage(t *testing.T) {
 	}
 }
 
+func TestExitOfBothBeforeReady(t *testing.T) {
+	docker := newMortalDocker(map[string]time.Duration{"new-1": time.Millisecond, "old-2": time.Millisecond})
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := Run(t.Context(), client, Options{Old: "old", New: "new", Timeout: time.Minute}, t.Logf)
+	if _, ok := errors.AsType[*BaselineError](err); !ok || !strings.Contains(err.Error(), "exited with code 1") {
+		t.Errorf("err = %v, want a baseline error with the exit code\n%+v", err, report.Checks)
+	}
+
+	if runs := docker.others.created["old"]; runs != 2 {
+		t.Errorf("the old image ran %d times, want one more than usual", runs)
+	}
+}
+
 func TestExitOfTheNewImageOnly(t *testing.T) {
 	docker := newMortalDocker(map[string]time.Duration{"new-1": time.Second})
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))

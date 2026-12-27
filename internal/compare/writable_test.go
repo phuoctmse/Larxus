@@ -167,6 +167,13 @@ func TestJudgeWithoutTheFilesAtReady(t *testing.T) {
 		{"killed on the old data", unlisted(func(seen *situation) {
 			seen.result.ending.Killed = true
 		}), Note, "killed after 10s"},
+		{"a new warning", unlisted(func(seen *situation) {
+			seen.result.read = answeredWithWarning(seen.oldFacts.Read.Stdout, "this value is old")
+		}), Note, "this value is old"},
+		{"a new warning, with -fail-on-warning", unlisted(func(seen *situation) {
+			seen.result.read = answeredWithWarning(seen.oldFacts.Read.Stdout, "this value is old")
+			seen.options.FailOnWarning = true
+		}), Break, "this value is old"},
 		{"runs as root", unlisted(func(seen *situation) {
 			seen.newFacts.UIDs = []string{"0"}
 		}), OK, "reads data written by the old one"},
