@@ -138,7 +138,7 @@ func startRun(t *testing.T, all *sync.WaitGroup, check func(report Report, err e
 	})
 }
 
-func TestNewImageExitsWhileACommandIsAsked(t *testing.T) {
+func TestNewImageExitsWhileAsked(t *testing.T) {
 	const (
 		onOwnData = "after recreating the container, the new image "
 		onOldData = "on data written by the old image, the new image "
@@ -173,7 +173,7 @@ func TestNewImageExitsWhileACommandIsAsked(t *testing.T) {
 	}
 }
 
-func TestOldImageExitsWhileACommandIsAsked(t *testing.T) {
+func TestOldImageExitsWhileAsked(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 
 	var all sync.WaitGroup
@@ -194,7 +194,7 @@ func TestOldImageExitsWhileACommandIsAsked(t *testing.T) {
 	}
 }
 
-func TestMissingReadyCommandInAnImageThatExits(t *testing.T) {
+func TestMissingReadyCommandThenExit(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 
 	var all sync.WaitGroup
@@ -214,7 +214,7 @@ func TestMissingReadyCommandInAnImageThatExits(t *testing.T) {
 	}
 }
 
-func TestMissingCommandDoesNotProlongTheRun(t *testing.T) {
+func TestMissingCommandIsNotAwaited(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 
 	var all sync.WaitGroup
