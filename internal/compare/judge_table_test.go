@@ -310,6 +310,9 @@ func TestJudgeKeptData(t *testing.T) {
 		{"the read command fails", func(seen *situation) {
 			seen.newFacts.Read = failed("no table\nmore")
 		}, Break, "the -read command fails on the new image: no table"},
+		{"the read command fails without a word", func(seen *situation) {
+			seen.newFacts.Read = failed("")
+		}, Break, "the -read command fails on the new image: no output"},
 		{"the data changed", func(seen *situation) {
 			seen.newFacts.ReadAgain = answered("\n0\nrows")
 		}, Break, "DATA LOST: it was readable, then gone once the container was recreated (0)"},
@@ -349,9 +352,6 @@ func TestJudgeSaysWhenReadPrintedNothing(t *testing.T) {
 
 	expectCases(t, checkRecreate, whenAllRead("", []judgeCase{
 		{"both print nothing", func(*situation) {}, OK, "data survives in both" + added},
-		{"the read command fails without a word", func(seen *situation) {
-			seen.newFacts.Read = failed("")
-		}, Break, "the -read command fails on the new image: no output" + added},
 	}))
 
 	expectCases(t, checkOldData, whenAllRead("", []judgeCase{
@@ -359,9 +359,6 @@ func TestJudgeSaysWhenReadPrintedNothing(t *testing.T) {
 		{"the new image does not stop", func(seen *situation) {
 			seen.result.ending = Ending{Killed: true}
 		}, Note, "on its own data it stops in 0.5s" + added},
-		{"the read command fails without a word", func(seen *situation) {
-			seen.result.read = failed("")
-		}, Break, "does not see data written by the old one (no output)" + added},
 	}))
 }
 
@@ -398,6 +395,17 @@ func TestJudgeDoesNotSayThatOnlyTheExitCodeWasCompared(t *testing.T) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = Probe{}, Probe{}
 			seen.newFacts.Read, seen.newFacts.ReadAgain = Probe{}, Probe{}
 			seen.result.read = Probe{}
+		}},
+		{"the read command fails without a word", "", func(seen *situation) {
+			seen.newFacts.Read, seen.result.read = failed(""), failed("")
+		}},
+		{"the write command fails", "", func(seen *situation) {
+			seen.newFacts.Write, seen.newFacts.WriteAgain = failed("read-only"), answered("")
+			seen.result.write = failed("read-only")
+		}},
+		{"the new image became ready, then exited", "", func(seen *situation) {
+			seen.newFacts.Restarted, seen.newFacts.RestartError = false, "became ready, then exited with code 1"
+			seen.result.startError = "became ready, then exited with code 1; last log lines:\ncannot save"
 		}},
 		{"the new image does not start again", "", func(seen *situation) {
 			seen.newFacts.Restarted, seen.newFacts.ReadAgain = false, Probe{}

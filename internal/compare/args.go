@@ -50,7 +50,7 @@ func (s *splitter) add(char rune) {
 		s.word.WriteRune(char)
 	case char == '\'' || char == '"':
 		s.quote, s.open, s.literal = char, true, true
-	case char == ' ' || char == '\t' || char == '\n':
+	case char == ' ' || char == '\t' || char == '\r' || char == '\n':
 		s.endWord()
 	default:
 		s.word.WriteRune(char)
@@ -75,7 +75,7 @@ func (s *splitter) endWord() {
 
 func isShellOperator(word string) bool {
 	switch word {
-	case "&&", "||", "|", ";", "&", "<", ">", ">>", "2>&1":
+	case "&&", "||", "|", "|&", ";", "&", "<", ">", ">>", "1>", "2>", "2>>", "&>", "2>&1", ">&2":
 		return true
 	default:
 		return false

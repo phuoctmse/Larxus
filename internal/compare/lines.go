@@ -45,15 +45,17 @@ func (p Probe) rearranged(first Probe) string {
 }
 
 func (c Check) notingEmptyAnswers(answers ...Probe) Check {
+	if c.Status != OK && c.Status != Note {
+		return c
+	}
+
 	for _, answer := range answers {
 		if !answer.Ran || answer.Output != "" {
 			return c
 		}
 	}
 
-	if c.Status != Skip {
-		c.Detail += "; -read printed nothing, so only its exit code was compared"
-	}
+	c.Detail += "; -read printed nothing, so only its exit code was compared"
 
 	return c
 }

@@ -49,8 +49,12 @@ func TestCommandFlagRefusesAnUnfinishedQuoteWithoutRepeatingIt(t *testing.T) {
 func TestShellOperatorEndsTheRunBeforeDockerIsAsked(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "refused://")
 
+	operators := []string{
+		"&&", "||", "|", "|&", ";", "&", "<", ">", ">>", "1>", "2>", "2>>", "&>", "2>&1", ">&2",
+	}
+
 	for _, name := range []string{"-command", "-ready", "-write", "-read"} {
-		for _, operator := range []string{"&&", "||", "|", ";", "&", "<", ">", ">>", "2>&1"} {
+		for _, operator := range operators {
 			var stdout, stderr bytes.Buffer
 
 			args := []string{"-read", "get", name, "login s3cr3t " + operator + " save 0th3r", "old", "new"}
