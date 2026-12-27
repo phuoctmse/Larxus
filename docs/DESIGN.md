@@ -213,24 +213,68 @@ code cannot show.
 
 ## Ports
 
-- Open ports are in `/proc/net/tcp`, which shows the network of the process that
-  reads it. The host's `/proc` is out of reach when Docker runs in a VM, and the
-  image may have no program to read a file. So momus starts a second container in
-  the network of the first one, with its own small program.
+- Open ports are in `/proc/net/tcp` and `/proc/net/udp`, and in `tcp6` and `udp6` for
+  IPv6. They show the network of the process that reads them. The host's `/proc` is
+  out of reach when Docker runs in a VM, and the image may have no program to read a
+  file. So momus starts a second container in the network of the first one, with its
+  own small program.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
 - It gets no `-hostname`. Docker refuses a host name for a container in the network of
   another one.
 - The program runs as nobody, without capabilities, and gets no mounts.
-- It is about 270 bytes of machine code, written in assembly in
+- It is about 350 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
   architecture. The built files are committed because `go install` runs no
   assembler; CI builds them again and compares.
-- It stops with an error when `/proc/net/tcp` cannot be read. `tcp6` may be
-  missing, when IPv6 is off.
-- No table, an error, another architecture or more sockets than fit in the output
-  limit mean that the ports are unknown. The check is then skipped.
+- It stops with an error when `/proc/net/tcp` or `/proc/net/udp` cannot be read.
+  `tcp6` and `udp6` may be missing, when IPv6 is off.
+- It prints a line `udp` between the TCP and the UDP tables. The same state number means
+  something else in each, and their header lines hardly differ.
+- UDP has no state for listening. A socket that is bound and has no fixed peer has
+  state `07` and can get data from anyone, so it counts as a listener. One that is
+  connected has state `01` and does not count. Most DNS clients connect, or use a
+  port from 32768 up.
+- Some servers ask others from random ports below 32768 without connecting, as DNS
+  servers do. That looks like a listener, and each start has other ports. So when only
+  one image has a UDP port open, momus starts that image again, from empty, on new
+  volumes and with the same commands. The port counts only when that start has it too.
+  Without such a difference there is no extra start.
+- Two starts can share a random port by chance: with 26 of them about once in 50 runs.
+  When the two starts did not have the same ports and a port is still in doubt, there
+  is one more start. A third match by chance is very unlikely, unless the image has
+  several hundred of them. That can still give a false break.
+- Reading twice in one container would not be enough, because a server may keep such
+  a socket for a while. The start on the old volumes is no help either: an image
+  without a volume has none.
+- Ports that were left out are named in the report. Otherwise a port that the image
+  opens only sometimes would disappear without a word.
+- When the image does not start again, or its ports cannot be read, the port may or
+  may not be a break. The check is then skipped and names the port. It counts as not
+  checked and does not fail the run, unless `-require` names `ports`, although the port
+  may really be gone. A port that certainly closed is still a break, and the report adds
+  what is not known.
+- TCP has a state for listening, so a TCP port counts after one look.
+- When readiness was only a guess and the old image has no port that counts, the check is
+  skipped, also when its only ports were UDP ports that were left out. When the old image
+  had no port at all in its first run, there is no extra start, because it could not
+  change that.
+- The accepted limits of that: a UDP port that the old image opens only on some starts,
+  or only some time after it is ready, may be left out, and then its loss is no break.
+  A server that connects its UDP socket to one peer is not seen.
+- An image that opens a UDP port on only some starts can still get a false break, even
+  against itself. Only the image that has the port is started again, not the one that
+  lacks it. So the port counts when the first image happens to open it each time, and
+  the other one, which was started once, did not.
+- IPv4 and IPv6 count as one port. An image that moves from IPv4 to only IPv6 is ok,
+  although a client that has only IPv4 cannot reach it any more.
+- Ports have their protocol in the report, because `53/tcp` and `53/udp` can close on
+  their own.
+- No TCP or no UDP table, an error, another architecture or tables over 4 MiB mean that
+  the ports are unknown. The check is then skipped. 4 MiB hold more than 20,000 sockets.
+  The 64 KiB for the output of commands would be full after about 500, and hide a
+  closed port.
 - The log driver is always `json-file`, because some others cannot be read back.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
@@ -394,6 +438,10 @@ code cannot show.
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
+- `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
+  `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
+  32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
+  start has others. `crowded` has 600 UDP sockets and another TCP port.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
 - `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its

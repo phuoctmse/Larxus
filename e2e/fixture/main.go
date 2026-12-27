@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,9 @@ const (
 	writableByAll = 0o777
 	hungryMemory  = 128 << 20
 	pollInterval  = 10 * time.Millisecond
+
+	firstChangingPort = 6000
+	changingPorts     = 26000
 )
 
 func main() {
@@ -191,6 +195,34 @@ func setUpSlowly() error {
 	return err
 }
 
+func receive(connection net.PacketConn) {
+	for {
+		if _, _, err := connection.ReadFrom(nil); err != nil {
+			return
+		}
+	}
+}
+
+func listenUDP(ctx context.Context) error {
+	changingNano := time.Now().UnixNano()
+
+	for place := range strings.FieldsSeq(os.Getenv("LISTEN_UDP")) {
+		network, address, _ := strings.Cut(place, "/")
+		changingNano++
+		port := firstChangingPort + changingNano%changingPorts
+		address = strings.Replace(address, "changing", strconv.FormatInt(port, 10), 1)
+
+		connection, err := (&net.ListenConfig{}).ListenPacket(ctx, network, address)
+		if err != nil {
+			return err
+		}
+
+		go receive(connection)
+	}
+
+	return nil
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -213,6 +245,10 @@ func serve(ctx context.Context, folder string) error {
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {
+		return err
+	}
+
+	if err := listenUDP(ctx); err != nil {
 		return err
 	}
 

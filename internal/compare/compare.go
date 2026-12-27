@@ -167,6 +167,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	if err = r.confirmUDPPorts(ctx, oldSubject, newSubject, &seen); err != nil {
+		return nil, err
+	}
+
 	var result upgrade
 	if seen.oldImage.volumeFiles() > 0 {
 		if result, err = r.upgrade(ctx, oldSubject.volumes); err != nil {
