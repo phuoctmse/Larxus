@@ -4,6 +4,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `-hostname` sets the host name of every container of both images, for images that
+  store their data under it. `recreate` and `old data` were always skipped for them;
+  the skip now names the flag.
+- `-require` names the checks that must run, such as `-require 'recreate,old data'`,
+  or `all`. When one of them did not run and nothing broke, the exit code is 2, not 0,
+  and the last line names it.
+
 ### Changed
 
 - `-write` runs two more times on the new image: on its own data after the
@@ -16,12 +25,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   was stored.
 - `recreate` and `old data` say when `-read` printed nothing, so that only its exit
   code was compared.
+- A flag after the image names, or another wrong number of arguments, is named in
+  one line that points to `momus -h`. The whole usage text was printed before.
 
 ### Fixed
 
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.
+- An image that exits while momus starts a command in it is no longer taken for an
+  image without that command. The report says that it exited and shows its log. With
+  `-ready` the run stopped with exit code 2, and with `-read` `old data` could be
+  skipped.
 - When the old image has no `VOLUME`, momus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
 - The report shows up to 25 log lines of a container that exits, not 6, and says
@@ -44,6 +59,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
+- Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
+  an old image that may still be starting. When it has no open port, or is killed when
+  it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
+  a port that closed could be missed. A break of the new image says when that image
+  may not have finished starting.
 
 ## [0.1.0] - 2026-12-26
 

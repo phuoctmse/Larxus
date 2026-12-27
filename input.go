@@ -29,6 +29,8 @@ const (
 	minimumMemory = 6 * megabyte
 )
 
+const everyCheck = "all"
+
 type list []string
 
 func (l *list) String() string { return strings.Join(*l, ",") }
@@ -41,13 +43,14 @@ func (l *list) Set(value string) error {
 
 type input struct {
 	env, volumes               list
-	user, command              string
+	user, hostname, command    string
 	ready, write, read, health string
 	timeout, settle, stopGrace time.Duration
 	allowNetwork               bool
 	readOnly                   bool
 	capDrop                    list
 	memory                     int64
+	require                    list
 	asJSON                     bool
 	showVersion                bool
 }
@@ -65,6 +68,9 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 		"`path` inside the container to keep in a temporary volume; repeatable "+
 			"(default: the old image's VOLUMEs, or the new one's if it has none)")
 	flags.StringVar(&in.user, "user", "", "run both images as this `uid[:gid]`")
+	flags.StringVar(&in.hostname, "hostname", "",
+		"host `name` of every container of both images, for images that store data under it "+
+			"(default: a new one for each container)")
 	flags.StringVar(&in.command, "command", "",
 		"`command` that both images run instead of their own CMD, like command in your Compose file")
 	flags.StringVar(&in.ready, "ready", "", "`command` that succeeds once the service is ready")
@@ -83,6 +89,9 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 		"Linux `capability` to take from both images, such as NET_RAW, or ALL; repeatable")
 	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
 		in.setMemory)
+	flags.Var(&in.require, "require",
+		"`checks` that must run, separated by commas, such as 'recreate,old data', or all; when one did not run "+
+			"and nothing broke, the exit code is 2; repeatable")
 	flags.BoolVar(&in.asJSON, "json", false, "print the report as JSON")
 	flags.BoolVar(&in.showVersion, "version", false, "print the version, commit and Go version, then exit")
 
@@ -126,7 +135,7 @@ func parseSize(text string) (int64, error) {
 func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 	options := compare.Options{
 		Old: oldImage, New: newImage,
-		User:    in.user,
+		User: in.user, Hostname: in.hostname,
 		Timeout: in.timeout, Settle: in.settle, StopGrace: in.stopGrace,
 		AllowNetwork: in.allowNetwork,
 		ReadOnly:     in.readOnly, CapDrop: in.capDrop, Memory: in.memory,
@@ -206,4 +215,32 @@ func (in *input) addCommands(options *compare.Options) error {
 	}
 
 	return nil
+}
+
+func (in *input) requiredChecks() ([]string, error) {
+	if len(in.require) == 0 {
+		return nil, nil
+	}
+
+	valid := compare.CheckNames()
+	refuse := func(problem string) error {
+		return fmt.Errorf("-require: %s; valid names: %s, or %s", problem, strings.Join(valid, ", "), everyCheck)
+	}
+
+	var required []string
+
+	for part := range strings.SplitSeq(in.require.String(), ",") {
+		switch name := strings.TrimSpace(part); {
+		case name == "":
+			return nil, refuse("empty name")
+		case name == everyCheck:
+			required = append(required, valid...)
+		case slices.Contains(valid, name):
+			required = append(required, name)
+		default:
+			return nil, refuse("unknown name")
+		}
+	}
+
+	return required, nil
 }
