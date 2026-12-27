@@ -282,7 +282,7 @@ code cannot show.
 
 - `commits` has its own workflow, because only that job reads the title of a pull
   request. An edited title or description then starts nothing else.
-- A new run for a pull request cancels the older one. A push to `master` has no
+- A new `ci` run for a pull request cancels the older one. A push to `master` has no
   pull request number, so its group is its own run ID and nothing cancels it.
 - macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
   the matrix, so a skipped matrix job would not report the name that the ruleset
