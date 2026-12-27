@@ -29,9 +29,10 @@ const (
 )
 
 type Check struct {
-	Name   string `json:"name"`
-	Status Status `json:"status"`
-	Detail string `json:"detail"`
+	Name      string `json:"name"`
+	Status    Status `json:"status"`
+	Detail    string `json:"detail"`
+	Unchecked bool   `json:"-"`
 }
 
 type Report struct {

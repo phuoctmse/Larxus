@@ -195,8 +195,11 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `momus -version` prints the version, the commit and the Go version.
 
-Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
-example, the old image itself does not start).
+| Exit code | Meaning |
+| --- | --- |
+| `0` | nothing broke; checks may have been skipped |
+| `1` | something broke |
+| `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` did not run |
 
 ## Checks
 
@@ -215,7 +218,18 @@ When the new image prints the lines of `-read` in another order, that is a note,
 a break.
 
 A check that could not run is printed as `-` with the reason. It is never
-counted as passed.
+counted as passed, but it does not change the exit code. In CI, name the checks
+that must run with `-require`, or `all`. When one of them did not run and nothing
+broke, the exit code is `2`, and the last line names it:
+
+```sh
+momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
+```
+
+With `-json` that line goes to standard error. `all` asks for `-health`, `-read` and a
+volume: a `VOLUME` of an image or `-v`. Give `-write` too. momus may not notice that it
+is missing: when `-read` prints nothing on both images, `recreate` and `old data` can
+still be ok.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, momus only waits until the image stayed up for

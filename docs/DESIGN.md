@@ -108,6 +108,29 @@ code cannot show.
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
 
+## Required checks
+
+- Exit code 0 also covers skipped checks. A job can then stay green while it checks
+  less than before, for example when the new image no longer has the `-read` command.
+- `-require` takes names. A `-strict` that refuses every skip would fail most runs:
+  `health command` is skipped without `-health`, and `user` can never run on some
+  Docker hosts. Who wants that anyway writes `all`.
+- A required check that did not run gives exit code 2, because nothing is known about
+  it. A break still gives 1: it is certain, and a new image that does not start skips
+  most checks.
+- Two notes say something although the check itself did not run: only the old image has
+  a `HEALTHCHECK` and there is no `-health`, or the old image wrote nothing to the
+  volumes and the new one wrote elsewhere. They are marked as `Unchecked`, and
+  `-require` counts them like a skip. The report and its JSON do not show the mark,
+  because without the flag nothing should change.
+- An empty name is refused, not ignored. Otherwise an unset variable in a CI job
+  would turn the flag off without a word. The error does not repeat an unknown name,
+  because what was typed there by mistake may be a secret.
+- The names of a repeated `-require` add up, as for the other repeatable flags. The
+  last one alone would drop a requirement silently.
+- The JSON report has the status of every check, so it stays as it is. The line
+  about required checks goes to standard error.
+
 ## Where data goes
 
 - Sizes come from the tar stream of Docker's archive endpoint. That needs no

@@ -27,7 +27,7 @@ const (
 )
 
 func checkf(name string, status Status, format string, args ...any) Check {
-	return Check{name, status, fmt.Sprintf(format, args...)}
+	return Check{Name: name, Status: status, Detail: fmt.Sprintf(format, args...)}
 }
 
 func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
@@ -84,7 +84,10 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 	case len(lost) > 0:
 		return checkf(checkPlacement, Break, "%s", strings.Join(lost, "; "))
 	case elsewhere != "":
-		return checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+		check := checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+		check.Unchecked = len(unused) == len(volumes)
+
+		return check
 	case len(unused) == len(volumes) && len(oldFacts.Strays) > 0:
 		return checkf(checkPlacement, Skip,
 			"the old image wrote nothing to %s, but to %s; name the right folder with -v, or add -write",
@@ -299,7 +302,10 @@ func judgeHealth(oldFacts, newFacts Facts) Check {
 	case oldFacts.Health.Ran:
 		return checkf(checkHealth, OK, "works on both")
 	case oldFacts.HasHealthcheck && !newFacts.HasHealthcheck:
-		return checkf(checkHealth, Note, "the old image has a built-in HEALTHCHECK, the new one has none")
+		check := checkf(checkHealth, Note, "the old image has a built-in HEALTHCHECK, the new one has none")
+		check.Unchecked = true
+
+		return check
 	default:
 		return checkf(checkHealth, Skip, "add -health with the command from your Compose file")
 	}
