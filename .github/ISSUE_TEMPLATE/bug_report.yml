@@ -1,5 +1,5 @@
 name: "Bug report"
-description: "momus itself fails or behaves wrongly"
+description: "larxus itself fails or behaves wrongly"
 title: "bug: "
 labels: ["bug"]
 body:
@@ -16,7 +16,7 @@ body:
     id: steps
     attributes:
       label: "Steps to reproduce"
-      description: "Include the momus command, with secrets removed."
+      description: "Include the larxus command, with secrets removed."
     validations:
       required: true
   - type: textarea
@@ -29,14 +29,14 @@ body:
     id: actual
     attributes:
       label: "Actual"
-      description: "The output of momus, with secrets removed."
+      description: "The output of larxus, with secrets removed."
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
       label: "Environment"
-      value: "momus version (momus -version):\ndocker version:\nOS:\n"
+      value: "larxus version (larxus -version):\ndocker version:\nOS:\n"
     validations:
       required: true
   - type: textarea

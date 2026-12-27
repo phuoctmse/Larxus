@@ -17,7 +17,10 @@ import (
 	"time"
 )
 
-const Label = "io.github.phuoctmse.momus"
+const (
+	Label             = "io.github.phuoctmse.larxus"
+	labelBeforeRename = "io.github.phuoctmse.momus"
+)
 
 const (
 	defaultOwner     = "1"
@@ -421,13 +424,24 @@ type volumeList struct {
 }
 
 func (c *Client) Clean(ctx context.Context) (int, error) {
+	removed, err := c.removeLabelled(ctx, Label)
+	if err != nil {
+		return removed, err
+	}
+
+	left, err := c.removeLabelled(ctx, labelBeforeRename)
+
+	return removed + left, err
+}
+
+func (c *Client) removeLabelled(ctx context.Context, label string) (int, error) {
 	var (
 		containers []created
 		volumes    volumeList
 		removed    int
 	)
 
-	labelled := `{"label":["` + Label + `"]}`
+	labelled := `{"label":["` + label + `"]}`
 
 	query := url.Values{"all": {"1"}, "filters": {labelled}}
 	if err := c.call(ctx, http.MethodGet, "/containers/json", query, nil, &containers); err != nil {

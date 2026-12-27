@@ -1,4 +1,4 @@
-module github.com/phuoctmse/momus
+module github.com/phuoctmse/larxus
 
 go 1.27.0
 
