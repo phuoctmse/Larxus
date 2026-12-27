@@ -526,6 +526,14 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 	}
 }
 
+func expectEach(t *testing.T, report compare.Report, names []string, status compare.Status, detail string) {
+	t.Helper()
+
+	for _, name := range names {
+		expectCheck(t, report, expected(name, status, detail))
+	}
+}
+
 func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
 	const advice = "it may not have finished starting; add -ready to be sure"
 
@@ -548,9 +556,7 @@ func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, name := range names {
-				expectCheck(t, report, expected(name, compare.Skip, advice))
-			}
+			expectEach(t, report, names, compare.Skip, advice)
 
 			if got := report.Unchecked(names); !slices.Equal(got, names) {
 				t.Errorf("-require sees %q as not checked, want %q", got, names)
@@ -562,9 +568,7 @@ func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, name := range names {
-				expectCheck(t, report, expected(name, test.known, ""))
-			}
+			expectEach(t, report, names, test.known, "")
 		})
 	}
 }
