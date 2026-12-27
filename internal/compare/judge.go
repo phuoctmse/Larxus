@@ -3,6 +3,7 @@ package compare
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -116,7 +117,7 @@ func newPlaces(oldStrays, newStrays []Stray) []string {
 
 func shorten(places []string) []string {
 	if hidden := len(places) - maxListedPlaces; hidden > 0 {
-		return append(places[:maxListedPlaces], fmt.Sprintf("%d more", hidden))
+		return append(slices.Clip(places[:maxListedPlaces]), fmt.Sprintf("%d more", hidden))
 	}
 
 	return places
@@ -310,17 +311,34 @@ func judgePorts(oldFacts, newFacts Facts) Check {
 
 	closed := minus(oldFacts.Ports, newFacts.Ports)
 	opened := minus(newFacts.Ports, oldFacts.Ports)
+	unsure := cmp.Or(oldFacts.PortsUnsure, newFacts.PortsUnsure)
+	remark := portsRemark(slices.Concat(oldFacts.PassingPorts, newFacts.PassingPorts), unsure)
 
 	switch {
 	case len(closed) > 0:
-		return checkf(checkPorts, Break, "the new image no longer listens on %s", strings.Join(closed, ", "))
+		return checkf(checkPorts, Break, "the new image no longer listens on %s%s", strings.Join(closed, ", "), remark)
+	case unsure != "":
+		return checkf(checkPorts, Skip, "%s", unsure)
 	case len(opened) > 0:
-		return checkf(checkPorts, Note, "the new image also listens on %s", strings.Join(opened, ", "))
+		return checkf(checkPorts, Note, "the new image also listens on %s%s", strings.Join(opened, ", "), remark)
 	case len(oldFacts.Ports) == 0:
-		return checkf(checkPorts, OK, "neither listens on a reachable port")
+		return checkf(checkPorts, OK, "neither listens on a reachable port%s", remark)
 	default:
-		return checkf(checkPorts, OK, "both listen on %s", strings.Join(oldFacts.Ports, ", "))
+		return checkf(checkPorts, OK, "both listen on %s%s", strings.Join(oldFacts.Ports, ", "), remark)
 	}
+}
+
+func portsRemark(passing []string, unsure string) string {
+	remark := ""
+	if len(passing) > 0 {
+		remark = "; not counted, because not every start had them open: " + strings.Join(shorten(passing), ", ")
+	}
+
+	if unsure != "" {
+		remark += "; " + unsure
+	}
+
+	return remark
 }
 
 func judgeUser(oldFacts, newFacts Facts) Check {

@@ -340,7 +340,7 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult
 		return ExecResult{}, err
 	}
 
-	printed, err := readStreams(res.Body)
+	printed, err := readStreams(res.Body, outputLimit)
 	res.Body.Close()
 
 	if err != nil {
@@ -370,20 +370,20 @@ func saysCommandMissing(message string) bool {
 }
 
 func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) {
-	return c.printed(ctx, id, strconv.Itoa(tail))
+	return c.printed(ctx, id, strconv.Itoa(tail), outputLimit)
 }
 
 type streams struct{ all, stdout, stderr string }
 
-func readStreams(multiplexed io.Reader) (streams, error) {
+func readStreams(multiplexed io.Reader, limit int) (streams, error) {
 	var joined, stdout, stderr bytes.Buffer
 
-	err := splitStreams(multiplexed, &joined, &stdout, &stderr)
+	err := splitStreams(multiplexed, limit, &joined, &stdout, &stderr)
 
 	return streams{joined.String(), stdout.String(), stderr.String()}, err
 }
 
-func splitStreams(multiplexed io.Reader, joined, stdout, stderr *bytes.Buffer) error {
+func splitStreams(multiplexed io.Reader, limit int, joined, stdout, stderr *bytes.Buffer) error {
 	var header [frameHeaderSize]byte
 
 	for {
@@ -399,7 +399,7 @@ func splitStreams(multiplexed io.Reader, joined, stdout, stderr *bytes.Buffer) e
 		}
 
 		length := int64(binary.BigEndian.Uint32(header[frameLengthStart:]))
-		kept := min(length, max(0, int64(outputLimit-joined.Len())))
+		kept := min(length, max(0, int64(limit-joined.Len())))
 
 		if _, err := io.CopyN(io.MultiWriter(joined, own), multiplexed, kept); err != nil {
 			return err
@@ -457,7 +457,7 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 	return removed, nil
 }
 
-func (c *Client) printed(ctx context.Context, id, tail string) (string, error) {
+func (c *Client) printed(ctx context.Context, id, tail string, limit int) (string, error) {
 	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {tail}}
 
 	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs", query, nil)
@@ -466,7 +466,7 @@ func (c *Client) printed(ctx context.Context, id, tail string) (string, error) {
 	}
 	defer res.Body.Close()
 
-	printed, err := readStreams(res.Body)
+	printed, err := readStreams(res.Body, limit)
 
 	return printed.all, err
 }

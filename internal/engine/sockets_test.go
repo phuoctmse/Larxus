@@ -98,6 +98,17 @@ func TestSocketsRunsAProgramNextToTheContainer(t *testing.T) {
 	}
 }
 
+func TestSocketsReadsMoreThanACommandMayPrint(t *testing.T) {
+	t.Parallel()
+
+	rows := strings.Repeat(" 3351: 0100007F:14E9 00000000:0000 07\n", outputLimit/16)
+
+	got, err := (&readerDocker{exitCode: "0", output: socketOutput + rows}).read(t, "amd64")
+	if err != nil || got.TCP != tcpTable || got.UDP != udpTable+rows {
+		t.Errorf("got %d and %d bytes, %v", len(got.TCP), len(got.UDP), err)
+	}
+}
+
 func TestSocketReaderCanDoNothingElse(t *testing.T) {
 	t.Parallel()
 
@@ -132,8 +143,8 @@ func TestSocketsRefusesWhatItCannotTrust(t *testing.T) {
 		{"amd64", "0", "udp\n" + udpTable, "printed no TCP table"},
 		{"amd64", "0", tcpTable, "printed no UDP table"},
 		{"amd64", "0", tcpTable + "udp\n", "printed no UDP table"},
-		{"amd64", "0", tcpTable + strings.Repeat("x", outputLimit), "too many sockets"},
-		{"amd64", "0", socketOutput + strings.Repeat("x", outputLimit), "too many sockets"},
+		{"amd64", "0", tcpTable + strings.Repeat("x", socketOutputLimit), "too many sockets"},
+		{"amd64", "0", socketOutput + strings.Repeat("x", socketOutputLimit), "too many sockets"},
 	} {
 		docker := &readerDocker{exitCode: test.exitCode, output: test.output}
 

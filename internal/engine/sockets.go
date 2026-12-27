@@ -18,12 +18,13 @@ import (
 var socketReaders embed.FS
 
 const (
-	socketReaderName = "momus-sockets"
-	socketReaderMode = 0o755
-	socketTableTitle = "local_address"
-	socketUDPMark    = "udp\n"
-	nobody           = "65534:65534"
-	wholeLog         = "all"
+	socketReaderName  = "momus-sockets"
+	socketReaderMode  = 0o755
+	socketTableTitle  = "local_address"
+	socketUDPMark     = "udp\n"
+	socketOutputLimit = 4 << 20
+	nobody            = "65534:65534"
+	wholeLog          = "all"
 )
 
 type SocketQuery struct {
@@ -57,13 +58,13 @@ func (c *Client) Sockets(ctx context.Context, query SocketQuery) (SocketTables, 
 		return SocketTables{}, err
 	}
 
-	output, err := c.printed(ctx, id, wholeLog)
+	output, err := c.printed(ctx, id, wholeLog, socketOutputLimit)
 	tcp, udp, _ := strings.Cut(output, socketUDPMark)
 
 	switch {
 	case err != nil:
 		return SocketTables{}, err
-	case len(output) >= outputLimit:
+	case len(output) >= socketOutputLimit:
 		return SocketTables{}, errors.New("the container has too many sockets")
 	case !strings.Contains(tcp, socketTableTitle):
 		return SocketTables{}, errors.New("the program that reads them printed no TCP table")

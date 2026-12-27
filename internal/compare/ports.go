@@ -2,15 +2,20 @@ package compare
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/phuoctmse/momus/internal/engine"
 )
 
 const (
+	tcpSuffix          = "/tcp"
+	udpSuffix          = "/udp"
 	tcpListen          = "0A"
 	udpUnconnected     = "07"
 	socketStateField   = 3
@@ -19,6 +24,7 @@ const (
 	ipv4InIPv6Prefix   = "0000000000000000FFFF0000"
 	loopbackSuffix     = "7F"
 	firstEphemeralPort = 32768
+	maxStartsAgain     = 2
 )
 
 func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *Facts) error {
@@ -43,12 +49,107 @@ func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *
 	return nil
 }
 
+func (r *runner) confirmUDPPorts(ctx context.Context, oldSubject, newSubject subject, seen *observations) error {
+	oldFacts, newFacts := &seen.oldImage, &seen.newImage
+	if !newFacts.Started || oldFacts.PortsError != "" || newFacts.PortsError != "" {
+		return nil
+	}
+
+	onlyOld := udpPorts(minus(oldFacts.Ports, newFacts.Ports))
+	onlyNew := udpPorts(minus(newFacts.Ports, oldFacts.Ports))
+
+	var (
+		oldErr, newErr error
+		both           sync.WaitGroup
+	)
+
+	both.Go(func() { oldErr = r.confirmPorts(ctx, oldSubject, onlyOld, oldFacts) })
+	both.Go(func() { newErr = r.confirmPorts(ctx, newSubject, onlyNew, newFacts) })
+	both.Wait()
+
+	return errors.Join(oldErr, newErr)
+}
+
+func udpPorts(ports []string) []string {
+	return slices.DeleteFunc(ports, func(port string) bool { return !strings.HasSuffix(port, udpSuffix) })
+}
+
+func (r *runner) confirmPorts(ctx context.Context, side subject, suspects []string, facts *Facts) error {
+	first := facts.Ports
+
+	for range maxStartsAgain {
+		if len(suspects) == 0 {
+			return nil
+		}
+
+		listed := strings.Join(shorten(suspects), ", ")
+		r.logf("%s: starting %s again, because only this image had %s open", side.side, side.image, listed)
+
+		again, err := r.startAgain(ctx, side)
+		if err != nil {
+			return err
+		}
+
+		if failure := again.portsFailure(); failure != "" {
+			facts.Ports = minus(facts.Ports, suspects)
+			facts.PortsUnsure = fmt.Sprintf(
+				"only the %s image had %s open, and momus could not check that it always does: %s",
+				side.side, listed, failure)
+
+			return nil
+		}
+
+		passing := minus(suspects, again.Ports)
+		facts.PassingPorts = append(facts.PassingPorts, passing...)
+		facts.Ports = minus(facts.Ports, passing)
+		suspects = minus(suspects, passing)
+
+		if slices.Equal(first, again.Ports) {
+			return nil
+		}
+	}
+
+	return nil
+}
+
+func (f Facts) portsFailure() string {
+	if !f.Started {
+		return "on another start it " + f.StartError
+	}
+
+	return f.PortsError
+}
+
+func (r *runner) startAgain(ctx context.Context, side subject) (Facts, error) {
+	var facts Facts
+
+	side.side += "-again"
+	side.volumes = map[string]string{}
+	name := "momus-" + r.runID + "-" + side.side
+
+	defer r.removeVolumes(ctx, side.volumes)
+	defer r.removeContainer(ctx, name)
+
+	if err := r.createVolumes(ctx, side); err != nil {
+		return facts, err
+	}
+
+	id, err := r.create(ctx, name, side.image, side.volumes)
+	if err != nil {
+		return facts, err
+	}
+
+	_, err = r.lookAtRunning(ctx, id, side, &facts)
+
+	return facts, err
+}
+
 func listeningPorts(tables engine.SocketTables) []string {
 	ports := map[string]bool{}
 
 	for _, table := range []struct{ sockets, state, protocol string }{
-		{tables.TCP, tcpListen, "/tcp"},
-		{tables.UDP, udpUnconnected, "/udp"},
+		{tables.TCP, tcpListen, tcpSuffix},
+		{tables.UDP, udpUnconnected, udpSuffix},
 	} {
 		for line := range strings.Lines(table.sockets) {
 			if port, ok := reachablePort(line, table.state); ok {

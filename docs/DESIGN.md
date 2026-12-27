@@ -130,15 +130,35 @@ code cannot show.
   state `07` and can get data from anyone, so it counts as a listener. One that is
   connected has state `01` and does not count. Most DNS clients connect, or use a
   port from 32768 up.
-- The accepted limits of that: a client that asks from a random port below 32768
-  without connecting looks like a listener, as some DNS servers do when they ask
-  another one. It can give a false break, because the new image does not have the same
-  port open at that moment. The network is off by default, which makes that rarer. A
-  server that connects its UDP socket to one peer is not seen.
+- Some servers ask others from random ports below 32768 without connecting, as DNS
+  servers do. That looks like a listener, and each start has other ports. So when only
+  one image has a UDP port open, momus starts that image again, from empty, on new
+  volumes and with the same commands. The port counts only when that start has it too.
+  Without such a difference there is no extra start.
+- Two starts can share a random port by chance: with 26 of them about once in 50 runs.
+  When the two starts did not have the same ports and a port is still in doubt, there
+  is one more start. A third match by chance is very unlikely, unless the image has
+  several hundred of them. That can still give a false break.
+- Reading twice in one container would not be enough, because a server may keep such
+  a socket for a while. The start on the old volumes is no help either: an image
+  without a volume has none.
+- Ports that were left out are named in the report. Otherwise a port that the image
+  opens only sometimes would disappear without a word.
+- When the image does not start again, or its ports cannot be read, the port may or
+  may not be a break. The check is then skipped and names the port. A port that
+  certainly closed is still a break, and the report adds what is not known.
+- TCP has a state for listening, so a TCP port counts after one look.
+- The accepted limits of that: a UDP port that the old image opens only on some starts,
+  or only some time after it is ready, may be left out, and then its loss is no break.
+  A server that connects its UDP socket to one peer is not seen.
+- IPv4 and IPv6 count as one port. An image that moves from IPv4 to only IPv6 is ok,
+  although a client that has only IPv4 cannot reach it any more.
 - Ports have their protocol in the report, because `53/tcp` and `53/udp` can close on
   their own.
-- No TCP or no UDP table, an error, another architecture or more sockets than fit in the
-  output limit mean that the ports are unknown. The check is then skipped.
+- No TCP or no UDP table, an error, another architecture or tables over 4 MiB mean that
+  the ports are unknown. The check is then skipped. 4 MiB hold more than 20,000 sockets.
+  The 64 KiB for the output of commands would be full after about 500, and hide a
+  closed port.
 - The log driver is always `json-file`, because some others cannot be read back.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
@@ -272,7 +292,8 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
   `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
-  32768 up.
+  32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
+  start has others. `crowded` has 600 UDP sockets and another TCP port.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
 - `reader` runs as another user than `shared` and `open`, which write the old data.

@@ -73,6 +73,8 @@ func dockerfiles() map[string]string {
 		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
 		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
 		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
+		"changing": base + "ENV LISTEN_UDP=\"udp4/0.0.0.0:5353" + strings.Repeat(" udp4/0.0.0.0:changing", 3) + "\"\n",
+		"crowded":  base + "ENV LISTEN=0.0.0.0:9090 LISTEN_UDP=\"" + strings.Repeat(" udp4/127.0.0.1:0", 600) + "\"\n",
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
@@ -345,19 +347,27 @@ func TestFindsAMissingLine(t *testing.T) {
 }
 
 func TestComparesUDPPorts(t *testing.T) {
-	closed := compare.Check{
-		Name: "ports", Status: compare.Break, Detail: "the new image no longer listens on 5353/udp",
-	}
+	const (
+		closed = "the new image no longer listens on 5353/udp"
+		same   = "both listen on 5353/udp, 8080/tcp"
+	)
 
 	for _, test := range []struct {
 		oldName, newName string
-		want             compare.Check
+		status           compare.Status
+		detail           string
 	}{
-		{"udp", "base", closed},
-		{"udp", "hidden", closed},
-		{"udp", "udp", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 5353/udp, 8080/tcp"}},
-		{"udp", "udp6", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 5353/udp, 8080/tcp"}},
-		{"base", "hidden", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 8080/tcp"}},
+		{"udp", "base", compare.Break, closed},
+		{"udp", "hidden", compare.Break, closed},
+		{"udp", "udp", compare.OK, same},
+		{"udp", "udp6", compare.OK, same},
+		{"base", "hidden", compare.OK, "both listen on 8080/tcp"},
+		{"base", "crowded", compare.Break, "the new image no longer listens on 8080/tcp"},
+		{"changing", "changing", compare.OK, same + "; not counted"},
+		{"changing", "changing", compare.OK, same + "; not counted"},
+		{"changing", "changing", compare.OK, same + "; not counted"},
+		{"changing", "base", compare.Break, closed + "; not counted"},
+		{"base", "changing", compare.Note, "the new image also listens on 5353/udp; not counted"},
 	} {
 		t.Run(test.oldName+" to "+test.newName, func(t *testing.T) {
 			report, err := runMomus(t, compareOptions(test.oldName, test.newName))
@@ -366,10 +376,10 @@ func TestComparesUDPPorts(t *testing.T) {
 			}
 
 			got := slices.DeleteFunc(report.Checks, func(check compare.Check) bool {
-				return check.Name != test.want.Name && check.Status == compare.OK
+				return check.Name != "ports" && check.Status == compare.OK
 			})
-			if !slices.Equal(got, []compare.Check{test.want}) {
-				t.Errorf("got %+v, want only %+v and the rest ok", got, test.want)
+			if len(got) != 1 || got[0].Status != test.status || !strings.HasPrefix(got[0].Detail, test.detail) {
+				t.Errorf("got %+v, want only ports to be %s with %q", got, test.status, test.detail)
 			}
 		})
 	}

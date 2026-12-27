@@ -46,6 +46,8 @@ type Facts struct {
 	UIDError       string
 	Ports          []string
 	PortsError     string
+	PortsUnsure    string
+	PassingPorts   []string
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
 	Strays         []Stray
@@ -108,34 +110,10 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	start, err := r.startUntilReady(ctx, id)
-	if err != nil {
+	running, err := r.lookAtRunning(ctx, id, side, facts)
+	if err != nil || !facts.Started {
 		return err
 	}
-
-	facts.StartError = start.failure
-
-	facts.Started = facts.StartError == ""
-	if !facts.Started {
-		return nil
-	}
-
-	if err = r.runProbes(ctx, id, facts); err == nil {
-		err = r.readPorts(ctx, id, side, facts)
-	}
-
-	running, err := r.inspectAfter(ctx, id, err)
-	if err != nil {
-		return err
-	}
-
-	if !running.State.Running {
-		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
-
-		return nil
-	}
-
-	facts.ReadyAt = running.State.StartedAt.Add(start.took)
 
 	r.logf("%s: stopping, then checking where data went", side.side)
 
@@ -144,6 +122,37 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 	}
 
 	return r.findWrittenData(ctx, id, running.Mounts, facts)
+}
+
+func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, facts *Facts) (engine.Container, error) {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
+		return engine.Container{}, err
+	}
+
+	facts.StartError = start.failure
+
+	facts.Started = facts.StartError == ""
+	if !facts.Started {
+		return engine.Container{}, nil
+	}
+
+	if err = r.runProbes(ctx, id, facts); err == nil {
+		err = r.readPorts(ctx, id, side, facts)
+	}
+
+	running, err := r.inspectAfter(ctx, id, err)
+	if err != nil {
+		return running, err
+	}
+
+	if !running.State.Running {
+		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+	}
+
+	facts.ReadyAt = running.State.StartedAt.Add(start.took)
+
+	return running, nil
 }
 
 func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, facts *Facts) error {

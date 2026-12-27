@@ -122,6 +122,9 @@ code 2.
 The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 
+When only one image has a UDP port open, momus starts that image once or twice more,
+from empty and with the same commands, to see whether it always opens that port.
+
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
 
@@ -152,8 +155,9 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
-- `ports` leaves out ports from 32768 up. A program that asks over UDP from a random
-  port below that looks like a server, and can cause a false break.
+- `ports` leaves out ports from 32768 up, and UDP ports that not every start of an
+  image has open. It names the latter. It does not tell IPv4 from IPv6.
+- `ports` is also skipped when a container has more than about 20,000 sockets.
 - `ports` is skipped for images that are neither amd64 nor arm64.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
@@ -161,10 +165,10 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-eight small images built `FROM scratch`: twelve broken in one way each,
+- Thirty small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read, three with UDP ports,
+  that all may read, five with UDP ports,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
