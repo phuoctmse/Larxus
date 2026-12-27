@@ -3,7 +3,7 @@ package compare
 import (
 	"testing"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 func TestTallyLeavesOutTheMountsBelow(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,10 +21,14 @@ import (
 
 const (
 	ownerOnly     = 0o600
+	ownFolder     = 0o700
 	readableByAll = 0o644
 	writableByAll = 0o777
 	hungryMemory  = 128 << 20
 	pollInterval  = 10 * time.Millisecond
+
+	firstChangingPort = 6000
+	changingPorts     = 26000
 )
 
 func main() {
@@ -34,7 +39,11 @@ func main() {
 }
 
 func run(ctx context.Context, name string, args []string) error {
-	folder := os.Getenv("DATA")
+	folder, err := dataFolder()
+	if err != nil {
+		return err
+	}
+
 	stored := filepath.Join(folder, cmp.Or(os.Getenv("FILE"), "value"))
 
 	if name == "sh" {
@@ -65,6 +74,17 @@ func run(ctx context.Context, name string, args []string) error {
 	}
 }
 
+func dataFolder() (string, error) {
+	folder := os.Getenv("DATA")
+	if os.Getenv("BY_HOSTNAME") == "" {
+		return folder, nil
+	}
+
+	hostname, err := os.Hostname()
+
+	return filepath.Join(folder, hostname), err
+}
+
 func isShared() bool { return os.Getenv("SHARED") != "" }
 
 func store(file string, content []byte) error {
@@ -81,8 +101,8 @@ func show(file string) error {
 		return err
 	}
 
-	if os.Getenv("WARN") != "" {
-		fmt.Fprintln(os.Stderr, "this value is old")
+	if err := warn(file); err != nil {
+		return err
 	}
 
 	lines := strings.Split(string(value), "\n")
@@ -95,6 +115,32 @@ func show(file string) error {
 	}
 
 	fmt.Fprintln(os.Stdout, strings.Join(lines, "\n"))
+
+	return nil
+}
+
+func warn(file string) error {
+	if warnings := os.Getenv("WARN"); warnings != "" {
+		fmt.Fprintln(os.Stderr, strings.ReplaceAll(warnings, ";", "\n"))
+	}
+
+	if os.Getenv("RECOVER") == "" {
+		return nil
+	}
+
+	stored, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+
+	started, err := os.Stat(filepath.Join(filepath.Dir(file), "started"))
+	if err != nil {
+		return err
+	}
+
+	if started.ModTime().After(stored.ModTime()) {
+		fmt.Fprintln(os.Stderr, "recovered")
+	}
 
 	return nil
 }
@@ -151,6 +197,10 @@ func failOnceStored(file string) error {
 }
 
 func prepare(folder string) error {
+	if err := os.MkdirAll(folder, ownFolder); err != nil {
+		return err
+	}
+
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
 			return err
@@ -176,6 +226,18 @@ func setUpSlowly() error {
 	time.Sleep(duration)
 
 	return err
+}
+
+func beforePreparing(folder string) (bool, error) {
+	if stopped, err := warmUp(); stopped || err != nil {
+		return stopped, err
+	}
+
+	if err := wipe(folder); err != nil {
+		return false, err
+	}
+
+	return false, writeOutsideData()
 }
 
 func wipe(folder string) error {
@@ -215,6 +277,34 @@ func warmUp() (bool, error) {
 	}
 }
 
+func receive(connection net.PacketConn) {
+	for {
+		if _, _, err := connection.ReadFrom(nil); err != nil {
+			return
+		}
+	}
+}
+
+func listenUDP(ctx context.Context) error {
+	changingNano := time.Now().UnixNano()
+
+	for place := range strings.FieldsSeq(os.Getenv("LISTEN_UDP")) {
+		network, address, _ := strings.Cut(place, "/")
+		changingNano++
+		port := firstChangingPort + changingNano%changingPorts
+		address = strings.Replace(address, "changing", strconv.FormatInt(port, 10), 1)
+
+		connection, err := (&net.ListenConfig{}).ListenPacket(ctx, network, address)
+		if err != nil {
+			return err
+		}
+
+		go receive(connection)
+	}
+
+	return nil
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -224,15 +314,7 @@ func serve(ctx context.Context, folder string) error {
 		runtime.KeepAlive(bytes.Repeat([]byte{1}, hungryMemory))
 	}
 
-	if stopped, err := warmUp(); stopped || err != nil {
-		return err
-	}
-
-	if err := wipe(folder); err != nil {
-		return err
-	}
-
-	if err := writeOutsideData(); err != nil {
+	if stopped, err := beforePreparing(folder); stopped || err != nil {
 		return err
 	}
 
@@ -245,6 +327,10 @@ func serve(ctx context.Context, folder string) error {
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {
+		return err
+	}
+
+	if err := listenUDP(ctx); err != nil {
 		return err
 	}
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -52,6 +52,8 @@ type Facts struct {
 	UIDError       string
 	Ports          []string
 	PortsError     string
+	PortsUnsure    string
+	PassingPorts   []string
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
 	Strays         []Stray
@@ -78,10 +80,16 @@ func (f Facts) answeredAtFirst() bool {
 	return f.Read.OK && (!f.Write.Ran || f.Write.OK)
 }
 
+func (f Facts) hadNothingToRead(newRead Probe) bool {
+	printedNothing := f.Read.Stdout == "" && newRead.Stdout == ""
+
+	return !f.Write.Ran && printedNothing && f.keepsData() && newRead.showsSameLinesAs(f.Read)
+}
+
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
 	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 
-	name := "momus-" + r.runID + "-" + side.side
+	name := "larxus-" + r.runID + "-" + side.side
 	first, second := name+"-1", name+"-2"
 
 	defer r.removeContainer(ctx, first)
@@ -118,34 +126,10 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	start, err := r.startUntilReady(ctx, id)
-	if err != nil {
+	running, err := r.lookAtRunning(ctx, id, side, facts)
+	if err != nil || !facts.Started {
 		return err
 	}
-
-	facts.StartError = start.failure
-
-	facts.Started = facts.StartError == ""
-	if !facts.Started {
-		return nil
-	}
-
-	if err = r.runProbes(ctx, id, facts); err == nil {
-		err = r.readPorts(ctx, id, side, facts)
-	}
-
-	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
-	if err != nil {
-		return err
-	}
-
-	if !running.State.Running {
-		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
-
-		return nil
-	}
-
-	facts.ReadyAt = running.State.StartedAt.Add(start.took)
 
 	r.logf("%s: stopping, then checking where data went", side.side)
 
@@ -154,6 +138,37 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 	}
 
 	return r.findWrittenData(ctx, id, running.Mounts, facts)
+}
+
+func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, facts *Facts) (engine.Container, error) {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
+		return engine.Container{}, err
+	}
+
+	facts.StartError = start.failure
+
+	facts.Started = facts.StartError == ""
+	if !facts.Started {
+		return engine.Container{}, nil
+	}
+
+	if err = r.runProbes(ctx, id, facts); err == nil {
+		err = r.readPorts(ctx, id, side, facts)
+	}
+
+	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
+	if err != nil {
+		return running, err
+	}
+
+	if !running.State.Running {
+		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+	}
+
+	facts.ReadyAt = running.State.StartedAt.Add(start.took)
+
+	return running, nil
 }
 
 func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, facts *Facts) error {
@@ -238,7 +253,7 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 
 	spec := engine.Spec{
 		Name: name, Image: image, User: r.options.User, Network: network,
-		Env: r.options.Env, Command: r.options.Command,
+		Hostname: r.options.Hostname, Env: r.options.Env, Command: r.options.Command,
 		ReadOnly: r.options.ReadOnly, CapDrop: r.options.CapDrop, Memory: r.options.Memory,
 	}
 	for _, path := range r.options.Volumes {
@@ -293,13 +308,21 @@ func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) 
 		}
 
 		if time.Since(started) > r.options.Timeout {
-			return fmt.Sprintf("not ready after %s (%s)%s", r.options.Timeout, answer.detail, r.logTail(ctx, id)), nil
+			return r.notReady(ctx, id, answer.detail), nil
 		}
 
 		if err = pause(ctx, readyPollInterval); err != nil {
 			return "", err
 		}
 	}
+}
+
+func (r *runner) notReady(ctx context.Context, id, detail string) string {
+	if detail != "" {
+		detail = " (" + detail + ")"
+	}
+
+	return fmt.Sprintf("not ready after %s%s%s", r.options.Timeout, detail, r.logTail(ctx, id))
 }
 
 func pause(ctx context.Context, duration time.Duration) error {
@@ -453,6 +476,6 @@ func (r *runner) removeContainer(ctx context.Context, name string) {
 	defer cancel()
 
 	if err := r.docker.RemoveWithAnonymousVolumes(ctx, name); err != nil && !engine.IsNotFound(err) {
-		r.logf("could not remove container %s: %v (run: momus clean)", name, err)
+		r.logf("could not remove container %s: %v (run: larxus clean)", name, err)
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 type guessCase struct {
@@ -301,7 +301,8 @@ func TestJudgeOldDataAfterAKillWithAGuess(t *testing.T) {
 		sameFor("other data, and the old image did not read its own back", kill(func(seen *situation) {
 			seen.oldFacts.ReadAgain = answered("0")
 			seen.result.read = answered("0")
-		}), skipped("the old image does not read the same from its own data either")),
+		}), skipped("the old image does not read the same from its own data either; "+
+			"if it stores data under its host name, set one with -hostname")),
 		sameFor("the files cannot be written", kill(leftUnwritable), broke(cannotWrite)),
 		{
 			"the files cannot be written and nothing was read", kill(leftUnwritable, noReadGiven, exitsOnOldData),
@@ -325,6 +326,9 @@ func TestJudgePlacementWhenReadinessIsAGuess(t *testing.T) {
 		sameFor("there is no -write", all(wroteNothing, func(seen *situation) {
 			seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
 		}), broke),
+		unsureWhenNewGuessed("the write command is missing",
+			all(wroteNothing, func(seen *situation) { seen.newFacts.Write = missing() }), broke,
+			Check{Status: Skip, Detail: "the -write command is not in the new image; use one that both images have"}),
 		sameFor("the data went elsewhere", all(wroteNothing, writeFailedAtFirst, func(seen *situation) {
 			seen.newFacts.Strays = []Stray{{Path: "/var/db", Tally: wrote(2)}}
 		}), Check{Status: Break, Detail: lost + "; it wrote to /var/db (2 files, 10 B) instead, " +

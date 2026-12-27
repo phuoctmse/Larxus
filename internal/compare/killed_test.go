@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 type killingDocker struct{ dyingDocker }

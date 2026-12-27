@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const helpPointer = "Run momus -h for the usage and the flags.\n"
+const helpPointer = "Run larxus -h for the usage and the flags.\n"
 
 func runWithoutDocker(t *testing.T, args ...string) (int, string) {
 	t.Helper()
@@ -40,7 +40,7 @@ func TestFlagAfterTheImagesIsNamed(t *testing.T) {
 	} {
 		code, output := runWithoutDocker(t, test.args...)
 
-		want := "momus: flags go before the image names: " + test.want + " came after them\n" + helpPointer
+		want := "larxus: flags go before the image names: " + test.want + " came after them\n" + helpPointer
 		if code != exitCouldNotCompare || output != want {
 			t.Errorf("%q: exit code %d, output %q, want %q", test.args, code, output, want)
 		}
@@ -60,7 +60,7 @@ func TestWordBeforeTheLateFlagIsNotPrinted(t *testing.T) {
 	} {
 		code, output := runWithoutDocker(t, args...)
 
-		want := "momus: flags go before the image names: -json came after them\n" + helpPointer
+		want := "larxus: flags go before the image names: -json came after them\n" + helpPointer
 		if code != exitCouldNotCompare || output != want {
 			t.Errorf("%q: exit code %d, output %q, want %q", args, code, output, want)
 		}
@@ -99,7 +99,7 @@ func TestUnknownLateFlagIsNotRepeated(t *testing.T) {
 
 	_, output := runWithoutDocker(t, "redis:7", "redis:8", "-redy", "redis-cli ping")
 
-	want := "momus: flags go before the image names: an unknown flag came after them\n" + helpPointer
+	want := "larxus: flags go before the image names: an unknown flag came after them\n" + helpPointer
 	if output != want {
 		t.Errorf("output %q, want %q", output, want)
 	}
@@ -119,7 +119,7 @@ func TestWrongNumberOfArgumentsIsCounted(t *testing.T) {
 		{[]string{"redis:7", "redis:8", "-"}, "got 3 arguments"},
 	} {
 		code, output := runWithoutDocker(t, test.args...)
-		want := "momus: want OLD and NEW, " + test.want + "\n" + helpPointer
+		want := "larxus: want OLD and NEW, " + test.want + "\n" + helpPointer
 
 		if code != exitCouldNotCompare || output != want {
 			t.Errorf("%q: exit code %d, output %q, want %q", test.args, code, output, want)
