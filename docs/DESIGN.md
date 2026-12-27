@@ -324,6 +324,18 @@ code cannot show.
 - When the body of an error answer cannot be read to the end, the part that
   arrived is still the best message there is.
 
+## Release build
+
+- CI builds a snapshot of the release, because `release.yml` runs only after a tag
+  is pushed. It is a whole release without publishing, not only the builds: a file
+  that is missing from an archive stops a release too.
+- `goreleaser check` runs as well, because it fails on a deprecated option. A release
+  only warns about it. The option stops working in a later version, and it can only
+  appear when a pull request changes the configuration or the version. Other
+  warnings do not fail the job: a snapshot always warns that it does not publish.
+- The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
+  there, so CI cannot test another version than the one that releases.
+
 ## End-to-end tests
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
