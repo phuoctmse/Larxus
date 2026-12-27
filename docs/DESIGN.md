@@ -339,6 +339,33 @@ code cannot show.
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
+- The accepted limit of that note: the new image may have damaged the data and only
+  warn. In the PostgreSQL case the new C library sorts text in another way, so an
+  index no longer fits its table. A `-read` that lists the table prints every line and
+  gets a note, while a lookup through the index misses rows. momus sees only the lines
+  that `-read` prints, so a `-read` that looks values up through the index finds more.
+- `-fail-on-warning` makes that note a break of `old data`. It is off by default,
+  because many warnings are harmless. `recreate` does not look at warnings, with or
+  without it.
+- The note only says that standard error differs from what the old image printed at
+  its first `-read`. That is too weak for a break. So with the flag the lines are
+  compared, and only one that the old image never printed is a break, which then names
+  that line. Otherwise the note stays as it is.
+- Both answers of the old image count, the first and the one after its container was
+  recreated: some images say that they recovered whenever they start on existing data.
+  The order of the lines, white space around them and how often a line comes do not
+  matter. A warning with a time or an ID in it is another line each time, so it is new.
+- Standard output and standard error share the 64 KiB that the client keeps of an
+  answer. A warning after a longer list is not seen, by the note or by the flag. One
+  that was cut off only on the old image looks new. A `-read` that prints less avoids
+  both.
+- What the new image prints on its own data does not count as known. So a warning that
+  has nothing to do with the old data, such as a notice that an option will be removed,
+  is a break with the flag too.
+- The new image runs `-read` once on the old data. A warning that only appears from the
+  second read on is not seen.
+- `-fail-on-warning` without `-read` is refused. It could never find anything, and a CI
+  job would look stricter than it is.
 - If the old image prints nothing either, the exit code of `-read` is all there is
   to compare. With `-write`, `recreate` and `old data` then say so and keep their
   status: a command such as `test -f` prints nothing and is a good check, but a `-write`
@@ -463,6 +490,8 @@ code cannot show.
   start has others. `crowded` has 600 UDP sockets and another TCP port.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `alarmed` prints the warning of `warns` and one more. With `RECOVER`, `-read` warns
+  only when the image started after the value was stored, as after a restart.
 - `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
   test hardly depends on the speed of the machine. Without `-ready` that time is an
   hour, so the image never gets there. With `-ready` it is twice the settle time, and

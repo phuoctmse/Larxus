@@ -14,9 +14,13 @@ func (p Probe) answerLike(first Probe) string {
 }
 
 func (p Probe) linesLike(first Probe) []string {
+	return trimmedLines(p.answerLike(first))
+}
+
+func trimmedLines(text string) []string {
 	var lines []string
 
-	for line := range strings.Lines(p.answerLike(first)) {
+	for line := range strings.Lines(text) {
 		lines = append(lines, strings.TrimSpace(line))
 	}
 
@@ -66,6 +70,22 @@ func (p Probe) newWarning(first Probe) string {
 	}
 
 	return firstLine(p.Stderr)
+}
+
+func (f Facts) warningNeverPrinted(read Probe) string {
+	if read.newWarning(f.Read) == "" {
+		return ""
+	}
+
+	known := slices.Concat(trimmedLines(f.Read.Stderr), trimmedLines(f.ReadAgain.Stderr))
+
+	for _, line := range trimmedLines(read.Stderr) {
+		if line != "" && !slices.Contains(known, line) {
+			return line
+		}
+	}
+
+	return ""
 }
 
 func withoutEach(lines, removed []string) []string {

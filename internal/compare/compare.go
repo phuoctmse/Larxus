@@ -75,6 +75,8 @@ type Options struct {
 	ReadOnly     bool
 	CapDrop      []string
 	Memory       int64
+
+	FailOnWarning bool
 }
 
 func Run(
