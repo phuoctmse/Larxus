@@ -342,7 +342,8 @@ func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 	}
 
 	unsure := cmp.Or(oldFacts.PortsUnsure, newFacts.PortsUnsure)
-	remark := portsRemark(slices.Concat(oldFacts.PassingPorts, newFacts.PassingPorts), unsure)
+	passing := slices.Concat(oldFacts.PassingPorts, newFacts.PassingPorts)
+	remark := portsRemark(passing, unsure)
 
 	if unsure == "" && mayStillOpenPorts(oldFacts, options) {
 		return checkf(checkPorts, Skip, "the old image listens on no reachable port%s%s",
@@ -357,7 +358,7 @@ func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 		return checkf(checkPorts, Break, "the new image no longer listens on %s%s%s",
 			strings.Join(closed, ", "), readinessHint(newFacts, options), remark)
 	case unsure != "":
-		return checkf(checkPorts, Skip, "%s", unsure)
+		return checkf(checkPorts, Skip, "%s%s", unsure, portsRemark(passing, ""))
 	case len(opened) > 0:
 		return checkf(checkPorts, Note, "the new image also listens on %s%s", strings.Join(opened, ", "), remark)
 	case len(oldFacts.Ports) == 0:

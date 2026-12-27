@@ -26,6 +26,7 @@ type portsDocker struct {
 	started []string
 
 	healthcheck []string
+	hostnames   map[string]string
 }
 
 func socketsOf(ports string) string {
@@ -63,6 +64,7 @@ func (f *portsDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	switch path.Base(req.URL.Path) {
 	case "create":
 		_, name, _ := strings.Cut(strings.TrimPrefix(req.URL.Query().Get("name"), "momus-"), "-")
+		f.recordHostname(name, req)
 		answer(res, map[string]any{"Id": name})
 	case "start":
 		f.started = append(f.started, id)
@@ -90,6 +92,17 @@ func (f *portsDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 		fmt.Fprint(res, `[]`)
 	default:
 		fmt.Fprint(res, `{}`)
+	}
+}
+
+func (f *portsDocker) recordHostname(name string, req *http.Request) {
+	var body creation
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		panic(err)
+	}
+
+	if f.hostnames != nil {
+		f.hostnames[name] = body.Hostname
 	}
 }
 
@@ -270,7 +283,45 @@ func TestFailedSecondStartIsNeverOK(t *testing.T) {
 			want: Check{Status: Skip, Detail: strings.Replace(unsure, "old", "new", 1) +
 				"momus could not read the open ports: the program that reads them stopped with exit code 1"},
 		},
+		{
+			name: "the new image exits, and the old one has ports that are left out", dies: newAgain,
+			startedAgain: []string{newAgain, oldAgain},
+			open: map[string][]string{
+				"old": {"53/udp 1161/udp"}, oldAgain: {"53/udp 3333/udp"}, "new": {"53/udp 2222/udp"},
+			},
+			want: Check{Status: Skip, Detail: "only the new image had 2222/udp open, and momus could not check " +
+				"that it always does, because another start failed: exited with code 3" +
+				"; not counted, because not every start had them open: 1161/udp"},
+		},
 	})
+}
+
+func TestHostnameReachesTheOtherStarts(t *testing.T) {
+	docker := &portsDocker{
+		open: map[string][]string{
+			"old": {"53/udp 1161/udp"}, oldAgain: {"53/udp"}, "new": {"53/udp 2222/udp"}, newAgain: {"53/udp"},
+		},
+		hostnames: map[string]string{},
+	}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	options := Options{Old: "old", New: "new", Hostname: "db1", Timeout: time.Minute}
+	if _, err = Run(t.Context(), client, options, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		"old-1": "db1", oldAgain: "db1", "new-1": "db1", newAgain: "db1",
+		"old" + readerSuffix: "", oldAgain + readerSuffix: "", "new" + readerSuffix: "", newAgain + readerSuffix: "",
+	}
+	if !maps.Equal(docker.hostnames, want) {
+		t.Errorf("host names = %q, want %q", docker.hostnames, want)
+	}
 }
 
 const (

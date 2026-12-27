@@ -244,8 +244,9 @@ code cannot show.
   what is not known.
 - TCP has a state for listening, so a TCP port counts after one look.
 - When readiness was only a guess and the old image has no port that counts, the check is
-  skipped, also when its only ports were UDP ports that were left out. There is no extra
-  start of the new image then, because it could not change that.
+  skipped, also when its only ports were UDP ports that were left out. When the old image
+  had no port at all in its first run, there is no extra start, because it could not
+  change that.
 - The accepted limits of that: a UDP port that the old image opens only on some starts,
   or only some time after it is ready, may be left out, and then its loss is no break.
   A server that connects its UDP socket to one peer is not seen.
