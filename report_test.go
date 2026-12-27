@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,11 +177,11 @@ func TestRunSaysWhatItUsed(t *testing.T) {
 			oldHash, newHash, `"version": "` + momus.Version + `"`, `"dockerVersion": "29.9.3"`,
 		}},
 	} {
-		var stdout, stderr bytes.Buffer
+		var stdout bytes.Buffer
 
-		args := append([]string{"-settle", "0s"}, test.flags...)
-		if code := (app{stdout: &stdout, stderr: &stderr}).run(t.Context(), append(args, "app:1", "app:2")); code != 0 {
-			t.Fatalf("exit code %d: %s", code, stderr.String())
+		args := slices.Concat([]string{"-settle", "0s"}, test.flags, []string{"app:1", "app:2"})
+		if code := (app{stdout: &stdout, stderr: t.Output()}).run(t.Context(), args); code != 0 {
+			t.Fatalf("exit code %d", code)
 		}
 
 		for _, want := range test.want {
