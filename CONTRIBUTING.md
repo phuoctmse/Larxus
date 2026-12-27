@@ -78,6 +78,9 @@ committed programs differ.
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 ```
 
+It checks the code that is built for your system. CI also checks the code for
+Windows. To do that on Linux or macOS, write `go run -exec 'env GOOS=windows'`.
+
 Use this version. Another one finds other things. CI also runs shellcheck,
 PSScriptAnalyzer and actionlint, see the `scripts` job in
 [ci.yml](.github/workflows/ci.yml).

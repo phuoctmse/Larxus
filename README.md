@@ -126,7 +126,7 @@ The PostgreSQL command finds a break in `start` and `old data`, exit code `1`:
 | `-` | **Not checked.** It may still break. | If the reason names a flag, add it. If the new image did not stay up, fix the `BREAK` first. |
 | `BREAK` | The swap would break this. | Do not swap yet. Read the detail; the log of the new image often names the cause. |
 
-A `-` does not change the exit code, unless `-require` names that check. So look at
+A `-` does not change the exit code unless `-require` names that check, so look at
 `Not checked` before you trust a `0`.
 
 After a `BREAK`, look at which check broke:
@@ -220,9 +220,9 @@ When the new image prints the lines of `-read` in another order, that is a note,
 a break.
 
 A check that could not run is printed as `-` with the reason. It is never
-counted as passed, but it does not change the exit code, unless `-require` names that
-check. In CI, name the checks that must run with `-require`, or `all`. When one of them
-did not run and nothing broke, the exit code is `2`, and the last line names it:
+counted as passed, but it does not change the exit code unless `-require` names that
+check. In CI, name the checks that must run with `-require`, or `all`. When one of
+them did not run and nothing broke, the exit code is `2`, and the last line names it:
 
 ```sh
 momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
@@ -252,6 +252,13 @@ have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise momus stops with exit
 code 2.
 
+In `-command`, `-ready`, `-write` and `-read`, these shell operators are refused with
+exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`,
+`>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and `>&2`. If the images have a shell, write
+`-write "sh -c 'first && second'"`. Quoted or escaped, as in `find ... \;`, they are
+passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
+of several lines is not refused: it is split at the line ends too, into one command.
+
 The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 
@@ -265,6 +272,13 @@ only in a warning, `old data` can be a break although no data is lost.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
+
+Some images store their data under the container's host name. Docker gives every
+container a new one, so the data is not found again, and `recreate` and `old data` are
+skipped. If you set `hostname:` in your Compose file, or `docker run --hostname`, pass
+the same name with `-hostname`. Every container of both images then gets it. Without
+it, `recreate` says `DATA LOST` when only the new image stores its data this way. That
+needs `-write` and `-read`; `recreate` is skipped without them.
 
 If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:
@@ -302,10 +316,11 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-six small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-seven small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read, one that starts slowly,
+  that all may read, one that stores its data under its host name, one that starts
+  slowly,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

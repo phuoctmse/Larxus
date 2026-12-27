@@ -43,7 +43,7 @@ func (l *list) Set(value string) error {
 
 type input struct {
 	env, volumes               list
-	user, command              string
+	user, hostname, command    string
 	ready, write, read, health string
 	timeout, settle, stopGrace time.Duration
 	allowNetwork               bool
@@ -68,6 +68,9 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 		"`path` inside the container to keep in a temporary volume; repeatable "+
 			"(default: the old image's VOLUMEs, or the new one's if it has none)")
 	flags.StringVar(&in.user, "user", "", "run both images as this `uid[:gid]`")
+	flags.StringVar(&in.hostname, "hostname", "",
+		"host `name` of every container of both images, for images that store data under it "+
+			"(default: a new one for each container)")
 	flags.StringVar(&in.command, "command", "",
 		"`command` that both images run instead of their own CMD, like command in your Compose file")
 	flags.StringVar(&in.ready, "ready", "", "`command` that succeeds once the service is ready")
@@ -132,7 +135,7 @@ func parseSize(text string) (int64, error) {
 func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 	options := compare.Options{
 		Old: oldImage, New: newImage,
-		User:    in.user,
+		User: in.user, Hostname: in.hostname,
 		Timeout: in.timeout, Settle: in.settle, StopGrace: in.stopGrace,
 		AllowNetwork: in.allowNetwork,
 		ReadOnly:     in.readOnly, CapDrop: in.capDrop, Memory: in.memory,

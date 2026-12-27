@@ -38,6 +38,21 @@ code cannot show.
   `ENTRYPOINT` can break under it, and the report should show that.
 - An empty `-command` counts as not given, like the other command flags. Docker
   cannot clear a `CMD` this way: it uses the image's own when it gets none.
+- `-hostname` goes to every container of the two images, also the one on the old
+  data. An image that stores its data under its host name finds it only then.
+- There is no fixed host name by default. Docker gives each new container another one,
+  so people who set none lose such data when they recreate the container. A default
+  would hide that. The skips of `recreate` and `old data` name the flag instead, as
+  long as it was not given.
+- Docker judges the host name, as it does for capabilities. An empty one counts as
+  not given. From 29.7.0 on, Docker refuses one that is too long when the container is
+  created, so momus stops with Docker's message and blames no image. Before that the
+  container fails to start, tried with 29.6.2, and momus says that the old image does
+  not pass. The exit code is 2 either way.
+- The accepted limit of that: Docker accepts names that a service may not, such as
+  `mq 1` for RabbitMQ, and with `-ready` momus then says that the old image does not
+  pass, with exit code 2 and the name only in the log. Without `-ready`, a service that
+  fails late counts as started.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
@@ -140,6 +155,19 @@ code cannot show.
 
 - `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
   Images without a shell can then run them. Quotes and backslashes work.
+- A shell operator that is a word of its own, neither quoted nor escaped, is refused
+  before anything is created. Without a shell it would be one more argument. Some
+  programs then print an error and still exit with code 0, so nothing is stored, both
+  images show the same nothing, and the data checks pass.
+- momus does not run such a command through `/bin/sh` itself, because that would
+  break images that have no shell. The message names the flag and the operator but
+  not the rest of the command, which may hold a secret.
+- Only `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`, `>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and
+  `>&2` count, and only as a whole word. The accepted limit: `a&&b`, `a;` and
+  `2>/dev/null` are still passed on, because such a word can also be meant, as the `&`
+  in a URL.
+- A line end separates arguments like a space, also the one of Windows. So a command
+  of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
@@ -192,6 +220,8 @@ code cannot show.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
+- It gets no `-hostname`. Docker refuses a host name for a container in the network of
+  another one.
 - The program runs as nobody, without capabilities, and gets no mounts.
 - It is about 270 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
@@ -266,7 +296,10 @@ code cannot show.
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
 - If the old image prints nothing either, the exit code of `-read` is all there is
-  to compare.
+  to compare. `recreate` and `old data` then say so and keep their status: a command
+  such as `test -f` prints nothing and is a good check, but a `-write` that stored
+  nothing looks the same. They do not say it when the new image printed something,
+  because that was compared, nor when they found a break, which has its own reason.
 - Two versions often list the same things in another order. So the lines are
   compared without their order, but a line that comes twice must come twice. The
   same lines in another order are a note that says so, in `recreate` and in
@@ -312,6 +345,20 @@ code cannot show.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole.
 
+## PowerShell check
+
+- `scripts/analyze.ps1` runs the rules of PSScriptAnalyzer one at a time. Version 1.25.0
+  runs all rules for a file in parallel, and they share objects of PowerShell that only
+  one thread may use.
+- The usual result was a crash of `PSUseCorrectCasing` with "Object reference not set to
+  an instance of an object" ([PSScriptAnalyzer #1708](https://github.com/PowerShell/PSScriptAnalyzer/issues/1708)).
+  Rarely a finding was missing or made up, and trying again cannot repair that.
+- The crash was reproduced on Linux with the versions of the runner. The logs of CI
+  have no stack trace, so that it is the same crash there is likely, not proven.
+- A rule that still crashes gets three tries. A finding is never tried again, and a rule
+  without a result fails the job. The script prints the stack trace.
+- The exit code is 1 and not the number of findings, because 256 of them would be 0.
+
 ## Docker API
 
 - The client covers only the calls momus needs, over a unix socket or, on
@@ -341,6 +388,18 @@ code cannot show.
 - When the body of an error answer cannot be read to the end, the part that
   arrived is still the best message there is.
 
+## Release build
+
+- CI builds a snapshot of the release, because `release.yml` runs only after a tag
+  is pushed. It is a whole release without publishing, not only the builds: a file
+  that is missing from an archive stops a release too.
+- `goreleaser check` runs as well, because it fails on a deprecated option. A release
+  only warns about it. The option stops working in a later version, and it can only
+  appear when a pull request changes the configuration or the version. Other
+  warnings do not fail the job: a snapshot always warns that it does not publish.
+- The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
+  there, so CI cannot test another version than the one that releases.
+
 ## End-to-end tests
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
@@ -365,6 +424,8 @@ code cannot show.
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `hostname` stores its data in a folder named after its host name. `base` does not, so
+  it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
@@ -380,6 +441,32 @@ code cannot show.
 - The images are removed by name and with `--force`, which accepts names that
   do not exist. So it also works when a build failed halfway.
 
+## CI
+
+- `commits` has its own workflow, because only that job reads the title of a pull
+  request. An edited title or description then starts nothing else.
+- A new `ci` run for a pull request cancels the older one. A push to `master` has no
+  pull request number, so its group is its own run ID and nothing cancels it.
+- macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
+  the matrix, so a skipped matrix job would not report the name that the ruleset
+  requires. A skipped plain job reports its name, and counts as passed.
+- macOS is skipped on pull requests only while the repository is private.
+
+## Releases
+
+- Anyone who may push a tag can put it on any commit. So `release.yml` first checks
+  that the commit is on `master`, then runs the tests itself. An earlier CI run is
+  not trusted: it may have failed, been cancelled or never have run on this commit.
+- Only the last job may write, and it needs all the others. When one of them fails
+  or is skipped, GitHub skips it, and nothing is published.
+- The check needs the whole history. In a shallow checkout git does not know
+  `master`, and then it stops the release too.
+- `actions/checkout` fails when the tag no longer points to the commit that started
+  the run. So a tag that is moved meanwhile cannot release an untested commit.
+- GitHub takes `release.yml` from the tagged commit. A tag on a commit from before
+  this check, or on a branch that changed the file, is not stopped by it. Only a
+  rule for tags in the repository settings can do that.
+
 ## Comment check
 
 - `tools/nocomments` uses `go/parser` for Go. The other file types have small
@@ -388,3 +475,18 @@ code cannot show.
   refuses every `#` outside quotes there. Put such a word in quotes.
 - A `#` in a YAML block scalar is text for YAML, so the check accepts it. This
   includes shell comments in the `run: |` steps of a workflow. Review those.
+
+## Daily vulnerability scan
+
+- `vulnerabilities.yml` runs the `govulncheck` command of `ci.yml` once a day, so a
+  new finding shows up without a pull request. It cannot be a job of `ci.yml`: a
+  schedule there would start every other job too.
+- Its job is not called `govulncheck`, because the ruleset requires a check with
+  that name.
+- The version of `govulncheck` is in both files. Change it in both.
+- A finding makes the run fail. GitHub then tells the user who last changed the
+  `cron` line, or who last enabled the workflow again, if that user has
+  notifications for Actions turned on. Nobody else is told.
+- In a public repository, GitHub turns the schedule off after 60 days without
+  activity. The scan then stops without a failed run. Enable the workflow again on
+  the Actions tab.

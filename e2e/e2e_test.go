@@ -82,6 +82,7 @@ func dockerfiles() map[string]string {
 		"drops":    base + "ENV DROP=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
+		"hostname": base + "ENV BY_HOSTNAME=1\n",
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
@@ -366,11 +367,86 @@ func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
 	}
 }
 
+func TestSaysWhenReadPrintedNothing(t *testing.T) {
+	const added = "; -read printed nothing, so only its exit code was compared"
+
+	options := compareOptions("base", "rebuilt")
+	options.Write = []string{app, "put", ""}
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+
+	for _, check := range report.Checks {
+		if want := check.Name == recreate || check.Name == oldData; strings.HasSuffix(check.Detail, added) != want {
+			t.Errorf("says that only the exit code was compared = %t, want %t: %+v", !want, want, check)
+		}
+	}
+}
+
 func TestFindsAMissingLine(t *testing.T) {
 	options := compareOptions("base", "drops")
 	options.Write = []string{app, "put", "first\nsecond\nthird"}
 
 	checkBreaks(t, options, []string{oldData}, "missing: third")
+}
+
+func TestDataStoredUnderTheHostNameNeedsTheSameName(t *testing.T) {
+	const (
+		advice  = "set one with -hostname"
+		notSeen = "does not see data written by the old one"
+	)
+
+	for _, test := range []struct {
+		name, oldName, newName, hostname string
+		want                             map[string]compare.Check
+	}{
+		{"both, not given", "hostname", "hostname", "", map[string]compare.Check{
+			recreate: {Status: compare.Skip, Detail: advice}, oldData: {Status: compare.Skip, Detail: advice},
+		}},
+		{"both, given", "hostname", "hostname", "db1", nil},
+		{"only the old image, not given", "hostname", "base", "", map[string]compare.Check{
+			recreate: {Status: compare.Skip, Detail: advice}, oldData: {Status: compare.Skip, Detail: advice},
+		}},
+		{"only the old image, given", "hostname", "base", "db1", map[string]compare.Check{
+			oldData: {Status: compare.Break, Detail: notSeen},
+		}},
+		{"only the new image, not given", "base", "hostname", "", map[string]compare.Check{
+			recreate: {Status: compare.Break, Detail: "DATA LOST"}, oldData: {Status: compare.Break, Detail: notSeen},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Hostname = test.hostname
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectAllOKExcept(t, report, test.want)
+		})
+	}
+}
+
+func expectAllOKExcept(t *testing.T, report compare.Report, others map[string]compare.Check) {
+	t.Helper()
+
+	for _, check := range report.Checks {
+		want, listed := others[check.Name]
+		if !listed {
+			want.Status = compare.OK
+		}
+
+		if check.Status != want.Status || !strings.Contains(check.Detail, want.Detail) {
+			t.Errorf("got %+v, want %s with %q", check, want.Status, want.Detail)
+		}
+	}
 }
 
 func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {
