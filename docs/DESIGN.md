@@ -273,8 +273,9 @@ code cannot show.
     of the `=` it is hidden.
   - a password in a form like `app:password@tcp(db)/shop` when the user name has an
     `@` or `/`, when the value holds several of them, or when the password starts
-    with `/` and `@/` follows it. Without `(` or `/` right after the `@`, as in
-    `app:password@db/shop`, it is not found either: a mail address looks the same.
+    with `//`, or with `/` when `@/` follows it. Without `(` or `/` right after the
+    `@`, as in `app:password@db/shop`, it is not found either: a mail address looks
+    the same.
   - the start of a secret where the output was cut after 64 KiB
   - a piece of a password in an error, such as `invalid URL escape "%se"`
   - a password under four characters that stands alone
