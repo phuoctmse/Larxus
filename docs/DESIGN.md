@@ -172,10 +172,15 @@ code cannot show.
   lose. `recreate` and `old data` are then skipped. This comes after every break, so a
   new image that fails, or cannot start on or write to the old data, is still found.
   When `-read` prints something, the image made the data itself, and it is judged as
-  usual. An answer on standard error alone counts as something, also when it is only a
-  warning about the command. With `-write`, two empty answers are not skipped.
-- The accepted limit of that: a `-read` that answers only with its exit code, such as
-  `test -f`, is skipped without `-write`, also when the image made that file itself.
+  usual. With `-write`, two empty answers are not skipped.
+- Only standard output counts as something there. Clients such as `mysql` and
+  `redis-cli` print a warning about a password on the command line on standard error,
+  also when they find nothing. When the two images differ on standard error, that is
+  still judged as usual.
+- The accepted limits of that: without `-write`, a `-read` that answers only on standard
+  error, or only with its exit code, such as `test -f`, is skipped, also when the image
+  made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
+  counts as data, because momus knows no client's format. The checks can then be ok.
 - Only standard output is compared. A new image often reads the data and warns
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error

@@ -549,16 +549,30 @@ func TestJudgeKeptDataWithoutAWriteCommand(t *testing.T) {
 	expectCases(t, checkRecreate, withoutWriteCommand(whenAllRead("", []judgeCase{
 		{
 			"both print nothing", func(*situation) {}, Skip,
-			"both start again, but -read printed nothing on both images; add -write",
+			"both start again, but -read printed nothing on standard output; add -write",
 		},
 		{"both print the same", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
 			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("42"), answered("42")
 		}, OK, "data survives in both"},
-		{"both answer on standard error", func(seen *situation) {
-			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
-			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+		{"both print only the same warning", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+		}, Skip, "-read printed nothing on standard output; add -write"},
+		{"both print the same and a warning", func(seen *situation) {
+			seen.oldFacts.Read = answeredWithWarning("42", "insecure")
+			seen.oldFacts.ReadAgain = seen.oldFacts.Read
+			seen.newFacts.Read, seen.newFacts.ReadAgain = seen.oldFacts.Read, seen.oldFacts.Read
 		}, OK, "data survives in both"},
+		{"each prints only another warning", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("deprecated"), onlyWarned("deprecated")
+		}, Note, "prints insecure on the old image and deprecated on the new one"},
+		{"both warn, and the new image does not restart", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+			seen.newFacts.Read = onlyWarned("insecure")
+			seen.newFacts.Restarted, seen.newFacts.RestartError = false, "exited with code 3"
+		}, Break, "after recreating the container, the new image exited with code 3"},
 		{"only the old image prints something", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
 		}, Break, "the -read command prints no data on the new image (no output), but 42 on the old one"},
@@ -583,13 +597,15 @@ func TestJudgeKeptDataWithoutAWriteCommand(t *testing.T) {
 func TestJudgeOldDataWithoutAWriteCommand(t *testing.T) {
 	t.Parallel()
 
-	const notChecked = "the new image starts on the old data, but -read printed nothing on both images; add -write"
+	const notChecked = "the new image starts on the old data, " +
+		"but -read printed nothing on standard output; add -write"
 
 	expectCases(t, checkOldData, withoutWriteCommand(whenAllRead("", []judgeCase{
 		{"both print nothing", func(*situation) {}, Skip, notChecked},
 		{"both print nothing, and the new image is killed when it stops", func(seen *situation) {
 			seen.result.ending = Ending{Killed: true}
-		}, Skip, notChecked},
+		}, Skip, notChecked + "; it did not stop on that data and was killed after 10s; " +
+			"on its own data it stops in 0.5s"},
 		{"both print nothing, and the new image starts only on the old data", func(seen *situation) {
 			seen.newFacts = Facts{StartError: "exited with code 1"}
 		}, Skip, notChecked},
@@ -597,10 +613,18 @@ func TestJudgeOldDataWithoutAWriteCommand(t *testing.T) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
 			seen.result.read = answered("42")
 		}, OK, "the new image reads data written by the old one"},
-		{"both answer on standard error", func(seen *situation) {
-			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
-			seen.result.read = onlyWarned("42")
+		{"both print only the same warning", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+			seen.result.read = onlyWarned("insecure")
+		}, Skip, notChecked},
+		{"both print the same and a warning", func(seen *situation) {
+			seen.oldFacts.Read = answeredWithWarning("42", "insecure")
+			seen.oldFacts.ReadAgain, seen.result.read = seen.oldFacts.Read, seen.oldFacts.Read
 		}, OK, "the new image reads data written by the old one"},
+		{"each prints only another warning", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
+			seen.result.read = onlyWarned("deprecated")
+		}, Break, "does not see data written by the old one (deprecated)"},
 		{"only the old image prints something", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
 		}, Break, "does not see data written by the old one (no output)"},
@@ -618,6 +642,22 @@ func TestJudgeOldDataWithoutAWriteCommand(t *testing.T) {
 			seen.result.files = map[string]engine.File{"/data/value": fileOf(0, 0o600, 1)}
 		}, Break, "cannot write to /data/value"},
 	})))
+}
+
+func TestJudgeDoesNotSayThatTheOldImageWasKilled(t *testing.T) {
+	t.Parallel()
+
+	const want = "the old image does not read the same from its own data either"
+
+	seen := healthy()
+	seen.oldFacts.Write = Probe{}
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("deprecated")
+	seen.result.read, seen.result.ending = onlyWarned("insecure"), Ending{Killed: true}
+
+	got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+	if got.Status != Skip || got.Detail != want {
+		t.Errorf("got %+v, want a skip that says only %q", got, want)
+	}
 }
 
 func TestJudgeHealth(t *testing.T) {
