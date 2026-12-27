@@ -270,11 +270,11 @@ code cannot show.
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
-- `reversed` prints the stored lines from last to first, and `drops` leaves out the
-  last one. Their tests store a value of three lines.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
   `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
   32768 up.
+- `reversed` prints the stored lines from last to first, and `drops` leaves out the
+  last one. Their tests store a value of three lines.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to

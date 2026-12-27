@@ -70,6 +70,9 @@ func dockerfiles() map[string]string {
 		"stubborn": base + "ENV STUBBORN=1\n",
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
+		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
+		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
+		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
@@ -80,9 +83,6 @@ func dockerfiles() map[string]string {
 		"drops":    base + "ENV DROP=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
-		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
-		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
-		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }

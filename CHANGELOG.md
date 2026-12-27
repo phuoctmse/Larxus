@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
   one was noted as written outside.
+- `ports` also compares UDP ports. When the new image no longer listened on one, the
+  check was ok.
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
@@ -39,8 +41,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
-- `ports` also compares UDP ports. When the new image no longer listened on one, the
-  check was ok.
 
 ## [0.1.0] - 2026-12-26
 

@@ -186,12 +186,12 @@ func serve(ctx context.Context, folder string) error {
 		return err
 	}
 
-	if err := listenUDP(ctx); err != nil {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
+	if err != nil {
 		return err
 	}
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
-	if err != nil {
+	if err := listenUDP(ctx); err != nil {
 		return err
 	}
 

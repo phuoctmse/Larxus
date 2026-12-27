@@ -152,9 +152,9 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
-- `ports` is skipped for images that are neither amd64 nor arm64.
 - `ports` leaves out ports from 32768 up. A program that asks over UDP from a random
   port below that looks like a server, and can cause a false break.
+- `ports` is skipped for images that are neither amd64 nor arm64.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
