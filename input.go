@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/compare"
 )
 
 const (
@@ -57,7 +57,7 @@ type input struct {
 }
 
 func (in *input) flagSet(output io.Writer) *flag.FlagSet {
-	flags := flag.NewFlagSet("momus", flag.ContinueOnError)
+	flags := flag.NewFlagSet("larxus", flag.ContinueOnError)
 	flags.SetOutput(output)
 	flags.Usage = func() {
 		fmt.Fprint(output, usage)

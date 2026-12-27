@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/compare"
 )
 
 const (
@@ -74,7 +74,7 @@ func TestRequireRefusesOtherNamesBeforeDockerIsAsked(t *testing.T) {
 		code := app{stdout: &stdout, stderr: &stderr}.run(t.Context(), []string{"-require", value, "old", "new"})
 		message := stderr.String()
 
-		if code != exitCouldNotCompare || stdout.Len() > 0 || message != "momus: -require: "+want+validNames+"\n" {
+		if code != exitCouldNotCompare || stdout.Len() > 0 || message != "larxus: -require: "+want+validNames+"\n" {
 			t.Errorf("-require %q: exit code %d, stdout %q, stderr %q", value, code, stdout.String(), message)
 		}
 	}
@@ -146,7 +146,7 @@ func TestSkippedRequiredCheckDecidesTheExitCode(t *testing.T) {
 func TestSkippedRequiredCheckLeavesTheJSONWhole(t *testing.T) {
 	t.Parallel()
 
-	const warning = "momus: required but not checked: recreate\n"
+	const warning = "larxus: required but not checked: recreate\n"
 
 	for _, test := range []struct {
 		name     string

@@ -1,4 +1,4 @@
-# Momus
+# Larxus
 
 Compares how two container images behave. Read README.md first.
 
@@ -53,17 +53,17 @@ A new check needs one image that breaks it, and `base` and `rebuilt` must stay a
 
 ## On Windows
 
-`momus.exe` reaches Docker through its named pipe, and all tests run natively.
+`larxus.exe` reaches Docker through its named pipe, and all tests run natively.
 Only there do they test the pipe. `scripts/dev.ps1` needs Go and Docker Desktop
 (Linux containers):
 
 - `scripts/dev.ps1 test`: vet and unit tests, no Docker
-- `scripts/dev.ps1 run [flags] OLD NEW`: momus, with its own flags and exit code
+- `scripts/dev.ps1 run [flags] OLD NEW`: larxus, with its own flags and exit code
 - `scripts/dev.ps1 e2e`: the e2e tests, in a separate Docker daemon
 
 If scripts are blocked, put `powershell -ExecutionPolicy Bypass -File` in front.
 
-`run` runs momus in a Linux container and gives it the Docker socket (the same as
+`run` runs larxus in a Linux container and gives it the Docker socket (the same as
 root on Docker's VM). The images under test do not get it.
 `e2e` uses a privileged container and mounts the source read-only. It removes
 tool images it had to pull; `docker pull` them first to keep them.

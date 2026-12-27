@@ -85,7 +85,7 @@ func isShellOperator(word string) bool {
 func CheckVolume(volume string) error {
 	if strings.Contains(volume, ":") {
 		return fmt.Errorf("-v %s: give only the path inside the container; "+
-			"momus never mounts host folders or existing volumes, it uses temporary ones", volume)
+			"larxus never mounts host folders or existing volumes, it uses temporary ones", volume)
 	}
 
 	if !path.IsAbs(volume) || path.Clean(volume) == "/" {

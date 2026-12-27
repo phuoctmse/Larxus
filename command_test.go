@@ -66,7 +66,7 @@ func TestShellOperatorEndsTheRunBeforeDockerIsAsked(t *testing.T) {
 					name, operator, code, exitCouldNotCompare, stdout.String())
 			}
 
-			start := "momus: " + name + ": " + operator + " "
+			start := "larxus: " + name + ": " + operator + " "
 			if !strings.HasPrefix(message, start) || !strings.Contains(message, "sh -c '...'") {
 				t.Errorf("%s with %s: the message does not name both and the way out: %q", name, operator, message)
 			}
