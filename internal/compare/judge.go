@@ -20,13 +20,15 @@ const (
 
 const maxListedPlaces = 4
 
+const maybeNotStarted = ", but it may not have finished starting; add -ready to be sure"
+
 const (
 	kilobyte = 1 << 10
 	megabyte = 1 << 20
 )
 
 func checkf(name string, status Status, format string, args ...any) Check {
-	return Check{name, status, fmt.Sprintf(format, args...)}
+	return Check{Name: name, Status: status, Detail: fmt.Sprintf(format, args...)}
 }
 
 func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
@@ -51,7 +53,7 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 		judgeRecreate(oldFacts, newFacts, options.Volumes),
 		judgeOldData(oldFacts, newFacts, result, options),
 		judgeHealth(oldFacts, newFacts),
-		judgePorts(oldFacts, newFacts),
+		judgePorts(oldFacts, newFacts, options),
 		judgeUser(oldFacts, newFacts),
 		judgeShutdown(oldFacts, newFacts, options),
 	}
@@ -83,7 +85,10 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 	case len(lost) > 0:
 		return checkf(checkPlacement, Break, "%s", strings.Join(lost, "; "))
 	case elsewhere != "":
-		return checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+		check := checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+		check.Unchecked = len(unused) == len(volumes)
+
+		return check
 	case len(unused) == len(volumes) && len(oldFacts.Strays) > 0:
 		return checkf(checkPlacement, Skip,
 			"the old image wrote nothing to %s, but to %s; name the right folder with -v, or add -write",
@@ -298,25 +303,47 @@ func judgeHealth(oldFacts, newFacts Facts) Check {
 	case oldFacts.Health.Ran:
 		return checkf(checkHealth, OK, "works on both")
 	case oldFacts.HasHealthcheck && !newFacts.HasHealthcheck:
-		return checkf(checkHealth, Note, "the old image has a built-in HEALTHCHECK, the new one has none")
+		check := checkf(checkHealth, Note, "the old image has a built-in HEALTHCHECK, the new one has none")
+		check.Unchecked = true
+
+		return check
 	default:
 		return checkf(checkHealth, Skip, "add -health with the command from your Compose file")
 	}
 }
 
-func judgePorts(oldFacts, newFacts Facts) Check {
+func readinessHint(facts Facts, options Options) string {
+	if len(options.Ready) > 0 || facts.HasHealthcheck {
+		return ""
+	}
+
+	return maybeNotStarted
+}
+
+func mayStillOpenPorts(facts Facts, options Options) bool {
+	return len(facts.Ports) == 0 && readinessHint(facts, options) != ""
+}
+
+func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 	if reason := cmp.Or(oldFacts.PortsError, newFacts.PortsError); reason != "" {
 		return checkf(checkPorts, Skip, "%s", reason)
 	}
 
-	closed := minus(oldFacts.Ports, newFacts.Ports)
-	opened := minus(newFacts.Ports, oldFacts.Ports)
 	unsure := cmp.Or(oldFacts.PortsUnsure, newFacts.PortsUnsure)
 	remark := portsRemark(slices.Concat(oldFacts.PassingPorts, newFacts.PassingPorts), unsure)
 
+	if unsure == "" && mayStillOpenPorts(oldFacts, options) {
+		return checkf(checkPorts, Skip, "the old image listens on no reachable port%s%s",
+			readinessHint(oldFacts, options), remark)
+	}
+
+	closed := minus(oldFacts.Ports, newFacts.Ports)
+	opened := minus(newFacts.Ports, oldFacts.Ports)
+
 	switch {
 	case len(closed) > 0:
-		return checkf(checkPorts, Break, "the new image no longer listens on %s%s", strings.Join(closed, ", "), remark)
+		return checkf(checkPorts, Break, "the new image no longer listens on %s%s%s",
+			strings.Join(closed, ", "), readinessHint(newFacts, options), remark)
 	case unsure != "":
 		return checkf(checkPorts, Skip, "%s", unsure)
 	case len(opened) > 0:
@@ -356,11 +383,15 @@ func judgeUser(oldFacts, newFacts Facts) Check {
 }
 
 func judgeShutdown(oldFacts, newFacts Facts, options Options) Check {
+	oldHint := readinessHint(oldFacts, options)
+
 	switch {
+	case oldFacts.Killed && oldHint != "":
+		return checkf(checkShutdown, Skip, "the old image ignores the stop signal and gets killed%s", oldHint)
 	case newFacts.Killed && !oldFacts.Killed:
 		return checkf(checkShutdown, Break,
-			"the old image stops in %.1fs; the new one ignores the stop signal and is killed after %s",
-			oldFacts.StopTime.Seconds(), options.StopGrace)
+			"the old image stops in %.1fs; the new one ignores the stop signal and is killed after %s%s",
+			oldFacts.StopTime.Seconds(), options.StopGrace, readinessHint(newFacts, options))
 	case newFacts.Killed:
 		return checkf(checkShutdown, Note, "both ignore the stop signal and get killed")
 	case oldFacts.Killed:

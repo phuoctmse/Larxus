@@ -24,6 +24,8 @@ type portsDocker struct {
 	dies    string
 	unread  string
 	started []string
+
+	healthcheck []string
 }
 
 func socketsOf(ports string) string {
@@ -66,7 +68,9 @@ func (f *portsDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 		f.started = append(f.started, id)
 	case "json":
 		answer(res, map[string]any{
-			"Architecture": "amd64", "State": map[string]any{"Running": id != f.dies, "ExitCode": 3},
+			"Architecture": "amd64",
+			"Config":       map[string]any{"Healthcheck": map[string]any{"Test": f.healthcheck}},
+			"State":        map[string]any{"Running": id != f.dies, "ExitCode": 3},
 		})
 	case "top":
 		fmt.Fprint(res, `{"Processes":[["1","0"]]}`)
@@ -100,6 +104,7 @@ type portsCase struct {
 	dies, unread string
 	startedAgain []string
 	want         Check
+	guessed      bool
 }
 
 const (
@@ -118,6 +123,11 @@ func expectPorts(t *testing.T, docker *portsDocker, cases []portsCase) {
 	for _, test := range cases {
 		docker.open, docker.dies, docker.unread, docker.started = maps.Clone(test.open), test.dies, test.unread, nil
 		test.want.Name = checkPorts
+
+		docker.healthcheck = []string{"CMD", "ping"}
+		if test.guessed {
+			docker.healthcheck = nil
+		}
 
 		report, err := Run(t.Context(), client, Options{Old: "old", New: "new", Timeout: time.Minute}, t.Logf)
 		if err != nil || !slices.Contains(report.Checks, test.want) {
@@ -196,6 +206,40 @@ func TestOnlyUDPPortsOfEveryStartCount(t *testing.T) {
 			name: "a port opened", startedAgain: []string{newAgain},
 			open: map[string][]string{"old": {"53/tcp"}, "new": {"53/tcp 53/udp"}, newAgain: {"53/tcp 53/udp"}},
 			want: Check{Status: Note, Detail: "the new image also listens on 53/udp"},
+		},
+	})
+}
+
+func TestUDPPortsWhenReadinessIsAGuess(t *testing.T) {
+	const (
+		hint   = ", but it may not have finished starting; add -ready to be sure"
+		noPort = "the old image listens on no reachable port" + hint
+	)
+
+	docker := &portsDocker{}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	expectPorts(t, docker, []portsCase{
+		{
+			name: "only the new image has a port", guessed: true,
+			open: map[string][]string{"old": {""}, "new": {"53/udp"}},
+			want: Check{Status: Skip, Detail: noPort},
+		},
+		{
+			name: "the old image has only a changing port", guessed: true, startedAgain: []string{oldAgain},
+			open: map[string][]string{"old": {"1161/udp"}, oldAgain: {"3333/udp"}, "new": {""}},
+			want: Check{Status: Skip, Detail: noPort + left + "1161/udp"},
+		},
+		{
+			name: "a port closed", guessed: true, startedAgain: []string{oldAgain},
+			open: map[string][]string{"old": {"53/udp"}, oldAgain: {"53/udp"}, "new": {""}},
+			want: Check{Status: Break, Detail: "the new image no longer listens on 53/udp" + hint},
+		},
+		{
+			name: "the only port cannot be confirmed", guessed: true, dies: oldAgain, startedAgain: []string{oldAgain},
+			open: map[string][]string{"old": {"53/udp"}, "new": {""}},
+			want: Check{Status: Skip, Detail: "only the old image had 53/udp open, and momus could not check " +
+				"that it always does, because another start failed: exited with code 3"},
 		},
 	})
 }
@@ -323,7 +367,7 @@ func TestSaysHowTheOtherStartFailed(t *testing.T) {
 			Ready: []string{"ping"}, Timeout: 2 * time.Second,
 		}, t.Logf)
 
-		want := Check{checkPorts, Skip, "only the old image had 53/udp open, " +
+		want := Check{Name: checkPorts, Status: Skip, Detail: "only the old image had 53/udp open, " +
 			"and momus could not check that it always does, because another start failed: " + test.want}
 		if err != nil || !slices.Contains(report.Checks, want) {
 			t.Errorf("%s: want %+v in %+v, %v", test.how, want, report.Checks, err)

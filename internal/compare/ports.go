@@ -55,6 +55,10 @@ func (r *runner) confirmUDPPorts(ctx context.Context, oldSubject, newSubject sub
 		return nil
 	}
 
+	if mayStillOpenPorts(*oldFacts, r.options) {
+		return nil
+	}
+
 	onlyOld := udpPorts(minus(oldFacts.Ports, newFacts.Ports))
 	onlyNew := udpPorts(minus(newFacts.Ports, oldFacts.Ports))
 

@@ -53,6 +53,8 @@ func run(ctx context.Context, name string, args []string) error {
 		return nil
 	case "offline":
 		return checkOffline()
+	case "listening":
+		return checkListening(ctx)
 	case "serve":
 		return serve(ctx, folder)
 	default:
@@ -117,6 +119,15 @@ func checkOffline() error {
 	return nil
 }
 
+func checkListening(ctx context.Context) error {
+	connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", os.Getenv("LISTEN"))
+	if err != nil {
+		return err
+	}
+
+	return connection.Close()
+}
+
 func writeOutsideData() error {
 	file := os.Getenv("ALSO_WRITE")
 	if file == "" {
@@ -147,7 +158,21 @@ func prepare(folder string) error {
 		return err
 	}
 
-	return nil
+	return setUpSlowly()
+}
+
+func setUpSlowly() error {
+	delay := os.Getenv("SLOW")
+	if delay == "" {
+		return nil
+	}
+
+	signal.Ignore(syscall.SIGTERM)
+
+	duration, err := time.ParseDuration(delay)
+	time.Sleep(duration)
+
+	return err
 }
 
 func receive(connection net.PacketConn) {
@@ -195,6 +220,9 @@ func serve(ctx context.Context, folder string) error {
 		return err
 	}
 
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {
 		return err
@@ -207,9 +235,6 @@ func serve(ctx context.Context, folder string) error {
 	if os.Getenv("FRAGILE") != "" {
 		return failOnceStored(filepath.Join(folder, "value"))
 	}
-
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGTERM)
 
 	for range stop {
 		if os.Getenv("STUBBORN") == "" {
