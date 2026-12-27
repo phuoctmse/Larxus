@@ -89,7 +89,7 @@ func TestSkipsMentionTheHostnameFlagUntilItIsGiven(t *testing.T) {
 			seen.options.Hostname = hostname
 			test.change(&seen.oldFacts)
 
-			want := Check{test.check, Skip, detail}
+			want := Check{Name: test.check, Status: Skip, Detail: detail}
 			if checks := seen.judge(); !slices.Contains(checks, want) {
 				t.Errorf("-hostname %q: want %+v in %+v", hostname, want, checks)
 			}

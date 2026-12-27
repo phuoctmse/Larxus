@@ -41,6 +41,8 @@ const (
 	placement = "data placement"
 	recreate  = "recreate"
 	oldData   = "old data"
+	ports     = "ports"
+	shutdown  = "shutdown"
 )
 
 const memoryLimit = 64 << 20
@@ -81,6 +83,7 @@ func dockerfiles() map[string]string {
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"hostname": base + "ENV BY_HOSTNAME=1\n",
+		"slow":     withoutVolume + "ENV SLOW=1h\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
@@ -236,9 +239,9 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 		{"nested", []string{placement, recreate, oldData}, "/data/deep"},
 		{"uid", []string{oldData}, "permission denied"},
 		{"noshell", []string{"health command"}, "/bin/sh"},
-		{"stubborn", []string{"shutdown"}, "ignores the stop signal"},
-		{"loopback", []string{"ports"}, "8080"},
-		{"port", []string{"ports"}, "8080"},
+		{"stubborn", []string{shutdown}, "ignores the stop signal"},
+		{"loopback", []string{ports}, "8080"},
+		{"port", []string{ports}, "8080"},
 		{"crash", []string{"start", oldData}, "cannot log in"},
 		{"fragile", []string{"start", oldData}, "cannot keep the value"},
 	} {
@@ -505,6 +508,73 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 
 	if report.Count(compare.Break) != 1 || report.Checks[1].Status != compare.Break {
 		t.Errorf("%+v", report.Checks)
+	}
+}
+
+func expectCheck(t *testing.T, report compare.Report, want compare.Check) {
+	t.Helper()
+
+	at := slices.IndexFunc(report.Checks, func(check compare.Check) bool { return check.Name == want.Name })
+	if at < 0 || report.Checks[at].Status != want.Status || !strings.Contains(report.Checks[at].Detail, want.Detail) {
+		t.Errorf("want %+v in %+v", want, report.Checks)
+	}
+}
+
+func expected(name string, status compare.Status, detail string) compare.Check {
+	return compare.Check{Name: name, Status: status, Detail: detail}
+}
+
+func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
+	const advice = "it may not have finished starting; add -ready to be sure"
+
+	unsure := []compare.Check{expected(ports, compare.Skip, advice), expected(shutdown, compare.Skip, advice)}
+	stops := expected(shutdown, compare.OK, "both stop on their own with exit code 0")
+	bothListen := expected(ports, compare.OK, "both listen on 8080")
+
+	for _, test := range []struct {
+		name, oldName, newName string
+		guessed, known         []compare.Check
+	}{
+		{
+			"both are slow", "slow", "slow",
+			unsure,
+			[]compare.Check{bothListen, stops},
+		},
+		{
+			"the old image is slow and the new one closes its port", "slow", "port",
+			unsure,
+			[]compare.Check{expected(ports, compare.Break, "no longer listens on 8080"), stops},
+		},
+		{
+			"only the new image is slow", "novolume", "slow",
+			[]compare.Check{expected(ports, compare.Break, advice), expected(shutdown, compare.Break, advice)},
+			[]compare.Check{bothListen, stops},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Ready, options.Write, options.Read = nil, nil, nil
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range test.guessed {
+				expectCheck(t, report, want)
+			}
+
+			options.Ready, options.Timeout = []string{app, "listening"}, time.Minute
+			options.Env = []string{"SLOW=" + (2 * options.Settle).String()}
+
+			if report, err = runMomus(t, options); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range test.known {
+				expectCheck(t, report, want)
+			}
+		})
 	}
 }
 
