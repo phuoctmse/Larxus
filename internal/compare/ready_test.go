@@ -106,7 +106,7 @@ func (f *overwritingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request
 	}
 }
 
-func TestFindsAnOverwriteOfEqualSizeRightAfterReady(t *testing.T) {
+func TestFindsAnEqualSizeOverwrite(t *testing.T) {
 	docker := &overwritingDocker{others: dyingDocker{created: map[string]int{}}}
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
@@ -130,7 +130,7 @@ func TestFindsAnOverwriteOfEqualSizeRightAfterReady(t *testing.T) {
 	}
 }
 
-func TestInterruptedWhileWaitingAfterTheList(t *testing.T) {
+func TestInterruptedAfterTheList(t *testing.T) {
 	docker := &busyDocker{}
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
