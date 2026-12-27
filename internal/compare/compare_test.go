@@ -16,6 +16,7 @@ func TestSplit(t *testing.T) {
 		"  a  b ":                 {"a", "b"},
 		`psql -c "select 'x'" ''`: {"psql", "-c", "select 'x'", ""},
 		`a\ b '\n'`:               {"a b", `\n`},
+		"a\r\nb 'c\r\nd'\r\n":     {"a", "b", "c\r\nd"},
 	} {
 		if got, err := Split(command); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("Split(%q) = %q, %v", command, got, err)
@@ -25,6 +26,34 @@ func TestSplit(t *testing.T) {
 	for _, command := range []string{`"a`, `a\`} {
 		if _, err := Split(command); err == nil {
 			t.Errorf("Split(%q) should fail", command)
+		}
+	}
+}
+
+func TestSplitAcceptsOperatorsThatNoShellWouldRead(t *testing.T) {
+	t.Parallel()
+
+	for command, want := range map[string][]string{
+		`sh -c 'a && b'`:          {"sh", "-c", "a && b"},
+		`sh -c "a | b > c"`:       {"sh", "-c", "a | b > c"},
+		`grep '|' "&&" x`:         {"grep", "|", "&&", "x"},
+		`find / -exec ls {} \;`:   {"find", "/", "-exec", "ls", "{}", ";"},
+		`a \&& 2\>&1 '>'> ""`:     {"a", "&&", "2>&1", ">>", ""},
+		`a&&b x; http://h/?a&b=1`: {"a&&b", "x;", "http://h/?a&b=1"},
+		`a 2>/dev/null '2>' \|&`:  {"a", "2>/dev/null", "2>", "|&"},
+	} {
+		if got, err := Split(command); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Split(%q) = %q, %v, want %q", command, got, err, want)
+		}
+	}
+}
+
+func TestSplitRefusesAnUnquotedOperator(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{`a '|' && b`, `a \; ; b`, `"a" | b`, "a\n&&\nb", "a &&\r\nb", "&& a", "a &"} {
+		if got, err := Split(command); err == nil {
+			t.Errorf("Split(%q) = %q, want an error", command, got)
 		}
 	}
 }
