@@ -67,11 +67,18 @@ func (a app) run(ctx context.Context, args []string) int {
 		return a.printVersion()
 	case flags.NArg() == 1 && flags.Arg(0) == "clean":
 		return a.clean(ctx)
-	case flags.NArg() != 2:
+	case len(args) == 0:
 		flags.Usage()
 
 		return exitCouldNotCompare
 	default:
+	}
+
+	if err := checkArguments(flags); err != nil {
+		code := a.fail(err)
+		fmt.Fprintln(a.stderr, "Run momus -h for the usage and the flags.")
+
+		return code
 	}
 
 	options, err := in.options(flags.Arg(0), flags.Arg(1))

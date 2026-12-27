@@ -3,6 +3,19 @@
 Code in this repository has no comments. This file holds the reasons that the
 code cannot show.
 
+## Arguments
+
+- Reading flags stops at the first image name. momus does not accept flags after
+  it, because then it is unclear where an image name ends and a command begins.
+  It names the flag instead, also when only one image name came before it.
+- What comes after the images may hold a secret, such as the value of a late `-e`.
+  So only the names of flags that momus has are printed. An unknown one after the
+  images is not repeated: `-pSECRET` would show the secret.
+- The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
+  it is a password, and no pattern can tell that from an image name.
+- An unknown flag before the images is still printed, up to its `=`, so `-pSECRET`
+  is shown there. That message comes from Go's `flag` package.
+
 ## Running the two images
 
 - Both images run at the same time and with the same options.
