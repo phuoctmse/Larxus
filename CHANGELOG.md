@@ -4,18 +4,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `-fail-on-warning` makes a warning of `-read` on old data that the old image never
+  printed a break of `old data`, with exit code 1. Without it, it stays a note.
+- `-hostname` sets the host name of every container of both images, for images that
+  store their data under it. `recreate` and `old data` were always skipped for them;
+  the skip now names the flag.
+- `-require` names the checks that must run, such as `-require 'recreate,old data'`,
+  or `all`. When one of them did not run and nothing broke, the exit code is 2, not 0,
+  and the last line names it.
+
 ### Changed
 
+- `ports` names the protocol of each port, such as `8080/tcp`.
 - `-write` runs two more times on the new image: on its own data after the
   container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
   the data in. They were ignored before.
+- `-command`, `-ready`, `-write` and `-read` refuse a shell operator such as `&&` or
+  `|` with exit code 2, unless it is quoted or escaped. They run without a shell, so
+  it was passed on as an argument, and the data checks could be ok although nothing
+  was stored.
+- With `-write`, `recreate` and `old data` say when `-read` printed nothing, so that
+  only its exit code was compared.
+- A flag after the image names, or another wrong number of arguments, is named in
+  one line that points to `momus -h`. The whole usage text was printed before.
 
 ### Fixed
 
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.
+- An image that exits while momus starts a command in it is no longer taken for an
+  image without that command. The report says that it exited and shows its log. With
+  `-ready` the run stopped with exit code 2, and with `-read` `old data` could be
+  skipped.
 - When the old image has no `VOLUME`, momus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
 - The report shows up to 25 log lines of a container that exits, not 6, and says
@@ -25,9 +49,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
   one was noted as written outside.
+- `ports` also compares UDP ports. When the new image no longer listened on one, the
+  check was ok. When only one image has a UDP port, momus starts that image again, and
+  counts the port only when each start has it.
+- `ports` is skipped only for more than about 20,000 sockets, not for about 400.
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
+  no `-write` and `-read` prints nothing on standard output on both images. They were
+  ok before, although no data was checked. `old data` still says when the new image was
+  killed on the old data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
@@ -38,6 +70,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
+- Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
+  an old image that may still be starting. When it has no open port, or is killed when
+  it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
+  a port that closed could be missed. A break of the new image says when that image
+  may not have finished starting.
 - `data placement` is a break when the new image keeps less than half of the data in
   the volume and writes a similar amount elsewhere. One small file in the volume was
   enough for ok or a note. A place outside the volumes that both images write to, but
