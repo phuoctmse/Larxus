@@ -37,8 +37,9 @@ code cannot show.
   container fails to start, tried with 29.6.2, and momus says that the old image does
   not pass. The exit code is 2 either way.
 - The accepted limit of that: Docker accepts names that a service may not, such as
-  `mq 1` for RabbitMQ, and momus then says that the old image does not pass, with exit
-  code 2 and the name only in the log.
+  `mq 1` for RabbitMQ, and with `-ready` momus then says that the old image does not
+  pass, with exit code 2 and the name only in the log. Without `-ready`, a service that
+  fails late counts as started.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
