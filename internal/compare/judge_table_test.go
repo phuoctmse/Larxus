@@ -362,6 +362,61 @@ func TestJudgeSaysWhenReadPrintedNothing(t *testing.T) {
 	}))
 }
 
+func TestJudgeSaysOnlyOnceThatReadPrintedNothing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		starts   = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
+		compared = "; -read printed nothing, so only its exit code was compared"
+		kill     = "; it did not stop on that data and was killed after 10s; on its own data it stops in 0.5s"
+	)
+
+	for _, test := range []struct {
+		name          string
+		write         Probe
+		killed        bool
+		kept, oldData Check
+	}{
+		{
+			"with -write", answered(""), false,
+			Check{Name: checkRecreate, Status: OK, Detail: "data survives in both" + compared},
+			Check{Name: checkOldData, Status: OK, Detail: "the new image reads data written by the old one" + compared},
+		},
+		{
+			"without -write",
+			Probe{},
+			false,
+			Check{
+				Name: checkRecreate, Status: Skip,
+				Detail: "both start again, but -read printed nothing on standard output; add -write",
+			},
+			Check{Name: checkOldData, Status: Skip, Detail: starts},
+		},
+		{
+			"without -write, and killed on the old data",
+			Probe{},
+			true,
+			Check{
+				Name: checkRecreate, Status: Skip,
+				Detail: "both start again, but -read printed nothing on standard output; add -write",
+			},
+			Check{Name: checkOldData, Status: Skip, Detail: starts + kill},
+		},
+	} {
+		seen := healthy()
+		whenAllRead("", []judgeCase{{change: func(*situation) {}}})[0].change(&seen)
+		seen.oldFacts.Write, seen.newFacts.Write = test.write, test.write
+		seen.result.ending.Killed = test.killed
+
+		checks := seen.judge()
+		for _, want := range []Check{test.kept, test.oldData} {
+			if !slices.Contains(checks, want) {
+				t.Errorf("%s: want %+v in %+v", test.name, want, checks)
+			}
+		}
+	}
+}
+
 func TestJudgeDoesNotSayThatOnlyTheExitCodeWasCompared(t *testing.T) {
 	t.Parallel()
 

@@ -23,8 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `|` with exit code 2, unless it is quoted or escaped. They run without a shell, so
   it was passed on as an argument, and the data checks could be ok although nothing
   was stored.
-- `recreate` and `old data` say when `-read` printed nothing, so that only its exit
-  code was compared.
+- With `-write`, `recreate` and `old data` say when `-read` printed nothing, so that
+  only its exit code was compared.
 - A flag after the image names, or another wrong number of arguments, is named in
   one line that points to `momus -h`. The whole usage text was printed before.
 

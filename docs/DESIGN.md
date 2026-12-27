@@ -296,10 +296,12 @@ code cannot show.
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
 - If the old image prints nothing either, the exit code of `-read` is all there is
-  to compare. `recreate` and `old data` then say so and keep their status: a command
-  such as `test -f` prints nothing and is a good check, but a `-write` that stored
-  nothing looks the same. They do not say it when the new image printed something,
-  because that was compared, nor when they found a break, which has its own reason.
+  to compare. With `-write`, `recreate` and `old data` then say so and keep their
+  status: a command such as `test -f` prints nothing and is a good check, but a `-write`
+  that stored nothing looks the same. Without `-write` they are skipped instead, and
+  the skip already says that `-read` printed nothing. No check says that only the exit
+  code was compared when the new image printed something, because that was compared,
+  nor when it found a break, which has its own reason.
 - Two versions often list the same things in another order. So the lines are
   compared without their order, but a line that comes twice must come twice. The
   same lines in another order are a note that says so, in `recreate` and in
