@@ -37,6 +37,7 @@ type Facts struct {
 
 	Started        bool
 	StartError     string
+	Lived          time.Duration
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -109,24 +110,29 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	if facts.StartError, err = r.startUntilReady(ctx, id); err != nil {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
 		return err
 	}
 
+	facts.StartError = start.failure
+
 	facts.Started = facts.StartError == ""
 	if !facts.Started {
-		return nil
+		facts.Lived, err = r.lifetime(ctx, id)
+
+		return err
 	}
 
-	if side.side == newSide {
-		if err = r.listFilesAtReady(ctx, id, facts); err != nil {
-			return err
-		}
+	if err = r.listFilesAtReady(ctx, id, facts); err != nil {
+		return err
 	}
 
 	if err = r.runProbes(ctx, id, facts); err == nil {
 		err = r.readPorts(ctx, id, side, facts)
 	}
+
+	facts.Lived = time.Since(start.at)
 
 	running, err := r.inspectAfter(ctx, id, err)
 	if err != nil {
@@ -135,6 +141,7 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 	if !running.State.Running {
 		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+		facts.Lived = running.State.Lifetime()
 
 		return nil
 	}
@@ -154,9 +161,12 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		return err
 	}
 
-	if facts.RestartError, err = r.startUntilReady(ctx, id); err != nil {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
 		return err
 	}
+
+	facts.RestartError = start.failure
 
 	facts.Restarted = facts.RestartError == ""
 	if !facts.Restarted {
@@ -217,16 +227,24 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 	return id, ctx.Err()
 }
 
-func (r *runner) startUntilReady(ctx context.Context, id string) (string, error) {
+type startup struct {
+	failure string
+	at      time.Time
+}
+
+func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error) {
 	if err := r.docker.Start(ctx, id); err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return startup{}, ctx.Err()
 		}
 
-		return "Docker could not start it: " + firstLine(err.Error()), nil
+		return startup{failure: "Docker could not start it: " + firstLine(err.Error())}, nil
 	}
 
-	return r.waitUntilReady(ctx, id)
+	started := time.Now()
+	failure, err := r.waitUntilReady(ctx, id)
+
+	return startup{failure, started}, err
 }
 
 func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) {

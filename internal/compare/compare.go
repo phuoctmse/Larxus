@@ -161,6 +161,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	if err = r.outlast(ctx, oldSubject.image, &seen); err != nil {
+		return nil, err
+	}
+
 	if err = checkBaseline(seen.oldImage); err != nil {
 		return nil, err
 	}
@@ -315,8 +319,8 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 		return result, err
 	}
 
-	result.startError, err = r.startUntilReady(ctx, id)
-	if err != nil || result.startError != "" {
+	start, err := r.startUntilReady(ctx, id)
+	if result.startError = start.failure; err != nil || start.failure != "" {
 		return result, err
 	}
 

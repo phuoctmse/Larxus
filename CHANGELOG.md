@@ -32,6 +32,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when it starts on an empty volume. Such a file counted as written later when the
   image was ready within the same second. It is skipped when the files of the new
   image keep changing while momus lists them.
+- An image that exits by itself a few seconds after it is ready, for example because it
+  has no network, is no longer a break of `start` when the old image does the same.
+  momus runs the old image once more before it blames the new one, and stops with exit
+  code 2 when both exit.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`

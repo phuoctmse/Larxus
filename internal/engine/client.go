@@ -189,10 +189,20 @@ type Health struct {
 }
 
 type ContainerState struct {
-	Running  bool    `json:"Running"`
-	ExitCode int     `json:"ExitCode"`
-	Error    string  `json:"Error"`
-	Health   *Health `json:"Health"`
+	Running    bool      `json:"Running"`
+	ExitCode   int       `json:"ExitCode"`
+	Error      string    `json:"Error"`
+	Health     *Health   `json:"Health"`
+	StartedAt  time.Time `json:"StartedAt"`
+	FinishedAt time.Time `json:"FinishedAt"`
+}
+
+func (s ContainerState) Lifetime() time.Duration {
+	if s.Running || s.StartedAt.IsZero() {
+		return 0
+	}
+
+	return s.FinishedAt.Sub(s.StartedAt)
 }
 
 type ContainerMount struct {

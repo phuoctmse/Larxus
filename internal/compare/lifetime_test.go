@@ -1,0 +1,137 @@
+package compare
+
+import (
+	"archive/tar"
+	"errors"
+	"fmt"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/phuoctmse/momus/internal/engine"
+)
+
+type mortalDocker struct {
+	others      dyingDocker
+	mutex       sync.Mutex
+	lives       map[string]time.Duration
+	brokenLists map[string]int
+	started     map[string]time.Time
+	firstAsked  map[string]time.Duration
+}
+
+func (f *mortalDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	id := path.Base(path.Dir(req.URL.Path))
+	life, mortal := f.lives[id]
+	age := time.Since(f.started[id])
+
+	switch call := path.Base(req.URL.Path); {
+	case call == "start":
+		f.started[id] = time.Now()
+	case call == "json" && mortal:
+		fmt.Fprintf(res, `{"State":{"Running":%t,"ExitCode":1,"StartedAt":%q,"FinishedAt":%q}}`, age < life,
+			f.started[id].Format(time.RFC3339Nano), f.started[id].Add(life).Format(time.RFC3339Nano))
+	case (call == "exec" || call == "top") && mortal && age >= life:
+		http.Error(res, `{"message":"container `+id+` is not running"}`, http.StatusConflict)
+	case call == "archive" && f.brokenLists[id] > 0:
+		f.brokenLists[id]--
+
+		if err := tar.NewWriter(res).WriteHeader(&tar.Header{Name: "value", Size: 10}); err != nil {
+			http.Error(res, err.Error(), http.StatusInternalServerError)
+		}
+	default:
+		if _, asked := f.firstAsked[id]; call == "exec" && !asked {
+			f.firstAsked[id] = age
+		}
+
+		f.others.ServeHTTP(res, req)
+	}
+}
+
+func newMortalDocker(lives map[string]time.Duration) *mortalDocker {
+	return &mortalDocker{
+		others: dyingDocker{created: map[string]int{}}, lives: lives, brokenLists: map[string]int{},
+		started: map[string]time.Time{}, firstAsked: map[string]time.Duration{},
+	}
+}
+
+func runOldAndNew(t *testing.T) (Report, error) {
+	t.Helper()
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return Run(t.Context(), client, Options{
+		Old: "old", New: "new", Volumes: []string{"/data"}, Read: []string{"get"}, Timeout: time.Minute,
+	}, t.Logf)
+}
+
+func TestExitOfBothBlamesNoNewImage(t *testing.T) {
+	docker := newMortalDocker(map[string]time.Duration{"new-1": time.Second, "old-3": time.Second})
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	report, err := runOldAndNew(t)
+	if _, ok := errors.AsType[*BaselineError](err); !ok || !strings.Contains(err.Error(), "exited with code 1") {
+		t.Errorf("err = %v, want a baseline error with the exit code\n%+v", err, report.Checks)
+	}
+}
+
+func TestExitOfTheNewImageOnly(t *testing.T) {
+	docker := newMortalDocker(map[string]time.Duration{"new-1": time.Second})
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	report, err := runOldAndNew(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectCheck(t, report.Checks, checkStart, judgeCase{
+		name: "the old image lasts", want: Break, detail: "became ready, then exited with code 1",
+	})
+
+	if runs := docker.others.created["old"]; runs != 3 {
+		t.Errorf("the old image ran %d times, want one more than usual", runs)
+	}
+}
+
+func TestBothWaitBeforeCommands(t *testing.T) {
+	docker := newMortalDocker(nil)
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	if _, err := runOldAndNew(t); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"old-1", "new-1"} {
+		if docker.firstAsked[id] < pauseAfterListing {
+			t.Errorf("%s got a command after %s, want at least %s", id, docker.firstAsked[id], pauseAfterListing)
+		}
+	}
+
+	if runs := docker.others.created["old"]; runs != 2 {
+		t.Errorf("the old image ran %d times, want 2", runs)
+	}
+}
+
+func TestBrokenListOfOldImage(t *testing.T) {
+	docker := newMortalDocker(nil)
+	docker.brokenLists["old-1"] = listingAttempts
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	report, err := runOldAndNew(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectCheck(t, report.Checks, checkOldData, judgeCase{
+		name: "the old list breaks off", want: OK, detail: "reads data written by the old one",
+	})
+}

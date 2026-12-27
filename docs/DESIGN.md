@@ -76,6 +76,16 @@ code cannot show.
   container after the commands, and an exit counts as a failed start, restart or
   start on the old data, with the exit code and the log. If the container still
   runs, the error is a real one and stops the run.
+- Some images exit by themselves after a while, for example because they have no
+  network. Two containers never run exactly in step, so momus could see the old one
+  just before its exit and the new one just after. So when the new image exited and
+  the old one was not seen running for 2 seconds longer than that, momus runs the old
+  one once more, for that long. If it exits too, the run stops with a `BaselineError`.
+- That run gets anonymous volumes, so the data that the old image wrote stays as it
+  is. Its answers are not used.
+- The accepted limits of that: an image whose time to live differs by more than 2
+  seconds between runs can still be blamed. So can one that exits just when momus
+  looks at it in a later run, after its container is recreated or on the old data.
 
 ## Logs
 
@@ -165,9 +175,13 @@ code cannot show.
 - The accepted limits of that: what the image writes on its own can be missed until
   the commands start. That is a write with the same size in the second of the write
   before it, or one to a file that was not listed yet.
+- momus lists and waits for the old image too, and does not use that list. Otherwise
+  the new image would have to live longer before momus asks whether it still runs,
+  and a port that opens late could look different. A list of the old image that
+  breaks off changes nothing.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
-  Desktop. Only the new image gets that time and the wait before momus reads its
-  ports. So a port that opens late can look different or stay hidden.
+  Desktop when only the new image was listed. An image that exits by itself within
+  that time does not pass, old or new.
 - The image still runs while momus lists its files. When a file shrinks meanwhile,
   Docker's archive breaks off. momus tries three times. After that it does not know
   what was written, and `old data` is skipped unless it has a break or a note to show.
