@@ -12,12 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
+type creationNetwork struct {
+	Mode string `json:"networkMode"`
+}
+
 type creation struct {
-	Image string   `json:"image"`
-	Cmd   []string `json:"cmd"`
+	Image    string          `json:"image"`
+	Hostname string          `json:"hostname"`
+	Cmd      []string        `json:"cmd"`
+	Network  creationNetwork `json:"hostConfig"`
 }
 
 type creationRecorder struct {

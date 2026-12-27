@@ -25,19 +25,19 @@ func TestVersionLine(t *testing.T) {
 	}{
 		{
 			"go install of a tag records no commit", "", build("v0.1.0"),
-			"momus v0.1.0 (commit unknown, go1.27.5)",
+			"larxus v0.1.0 (commit unknown, go1.27.5)",
 		},
 		{
 			"build in a checkout", "", build("v0.1.0+dirty", revision),
-			"momus v0.1.0+dirty (commit " + sha + ", go1.27.5)",
+			"larxus v0.1.0+dirty (commit " + sha + ", go1.27.5)",
 		},
 		{
 			"release build sets the version", "v0.2.0", build("(devel)", revision),
-			"momus v0.2.0 (commit " + sha + ", go1.27.5)",
+			"larxus v0.2.0 (commit " + sha + ", go1.27.5)",
 		},
 		{
 			"no version recorded", "", build(""),
-			"momus (devel) (commit unknown, go1.27.5)",
+			"larxus (devel) (commit unknown, go1.27.5)",
 		},
 	} {
 		if got := versionLine(test.override, test.info); got != test.want {

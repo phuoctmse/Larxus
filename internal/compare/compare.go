@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -29,9 +29,10 @@ const (
 )
 
 type Check struct {
-	Name   string `json:"name"`
-	Status Status `json:"status"`
-	Detail string `json:"detail"`
+	Name      string `json:"name"`
+	Status    Status `json:"status"`
+	Detail    string `json:"detail"`
+	Unchecked bool   `json:"-"`
 }
 
 type Build struct {
@@ -49,7 +50,7 @@ type Report struct {
 	New           string  `json:"new"`
 	Checks        []Check `json:"checks"`
 	Seconds       float64 `json:"seconds"`
-	Momus         Build   `json:"momus"`
+	Larxus        Build   `json:"larxus"`
 	DockerVersion string  `json:"dockerVersion,omitempty"`
 	OldImage      Image   `json:"oldImage"`
 	NewImage      Image   `json:"newImage"`
@@ -76,6 +77,7 @@ type Options struct {
 	Env          []string
 	Volumes      []string
 	User         string
+	Hostname     string
 	Command      []string
 	Ready        []string
 	Write, Read  []string
@@ -87,7 +89,9 @@ type Options struct {
 	ReadOnly     bool
 	CapDrop      []string
 	Memory       int64
-	Momus        Build
+	Larxus       Build
+
+	FailOnWarning bool
 }
 
 func Run(
@@ -108,7 +112,7 @@ func Run(
 
 	report := Report{
 		Old: options.Old, New: options.New, Checks: checks, Seconds: time.Since(begin).Seconds(),
-		Momus:         Build{Version: mask(options.Momus.Version), Commit: mask(options.Momus.Commit)},
+		Larxus:        Build{Version: mask(options.Larxus.Version), Commit: mask(options.Larxus.Commit)},
 		DockerVersion: mask(run.dockerVersion),
 		OldImage:      Image{ID: mask(run.oldImage.ID), Digest: mask(run.oldImage.Digest)},
 		NewImage:      Image{ID: mask(run.newImage.ID), Digest: mask(run.newImage.Digest)},
@@ -196,6 +200,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	if err = r.confirmUDPPorts(ctx, oldSubject, newSubject, &seen); err != nil {
+		return nil, err
+	}
+
 	var result upgrade
 	if seen.oldImage.volumeFiles() > 0 {
 		if result, err = r.upgrade(ctx, newSubject, oldSubject.volumes); err != nil {
@@ -266,7 +274,7 @@ func newRunID() (string, error) {
 
 func (r *runner) createVolumes(ctx context.Context, side subject) error {
 	for i, path := range r.options.Volumes {
-		name := fmt.Sprintf("momus-%s-%s-%d", r.runID, side.side, i)
+		name := fmt.Sprintf("larxus-%s-%s-%d", r.runID, side.side, i)
 		side.volumes[path] = name
 
 		if err := r.docker.CreateVolume(context.WithoutCancel(ctx), name); err != nil {
@@ -284,7 +292,7 @@ func (r *runner) removeVolumes(ctx context.Context, sides ...map[string]string) 
 	for _, volumes := range sides {
 		for _, name := range volumes {
 			if err := r.docker.RemoveVolume(ctx, name); err != nil {
-				r.logf("could not remove volume %s: %v (run: momus clean)", name, err)
+				r.logf("could not remove volume %s: %v (run: larxus clean)", name, err)
 			}
 		}
 	}
@@ -347,7 +355,7 @@ func (r *runner) upgrade(ctx context.Context, side subject, oldVolumes map[strin
 
 	result := upgrade{ran: true}
 
-	name := "momus-" + r.runID + "-upgrade"
+	name := "larxus-" + r.runID + "-upgrade"
 	defer r.removeContainer(ctx, name)
 
 	id, err := r.create(ctx, name, side.id, oldVolumes)
@@ -365,7 +373,7 @@ func (r *runner) upgrade(ctx context.Context, side subject, oldVolumes map[strin
 		result.write, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, result.read, result.write)
 	if err == nil && !running.State.Running {
 		result.startError = r.exitedAfterReady(ctx, running)
 	}

@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 func reply(res http.ResponseWriter, body any) {
@@ -20,18 +21,15 @@ func reply(res http.ResponseWriter, body any) {
 }
 
 type movingTags struct {
-	dyingDocker
-
+	next     http.Handler
 	version  func(http.ResponseWriter)
+	mutex    sync.Mutex
 	lookedUp map[string]int
 	ran      map[string]int
 }
 
-func newMovingTags(version func(http.ResponseWriter)) *movingTags {
-	docker := &movingTags{version: version, lookedUp: map[string]int{}, ran: map[string]int{}}
-	docker.created = map[string]int{}
-
-	return docker
+func newMovingTags(next http.Handler, version func(http.ResponseWriter)) *movingTags {
+	return &movingTags{next: next, version: version, lookedUp: map[string]int{}, ran: map[string]int{}}
 }
 
 func (f *movingTags) ServeHTTP(res http.ResponseWriter, req *http.Request) {
@@ -45,7 +43,7 @@ func (f *movingTags) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	case strings.HasSuffix(req.URL.Path, "/containers/create"):
 		f.create(res, req)
 	default:
-		f.dyingDocker.ServeHTTP(res, req)
+		f.next.ServeHTTP(res, req)
 	}
 }
 
@@ -74,7 +72,8 @@ func (f *movingTags) create(res http.ResponseWriter, req *http.Request) {
 
 	f.ran[body.Image]++
 
-	reply(res, engine.Container{ID: req.URL.Query().Get("name")})
+	_, id, _ := strings.Cut(strings.TrimPrefix(req.URL.Query().Get("name"), "larxus-"), "-")
+	reply(res, engine.Container{ID: id})
 }
 
 func runOnce(t *testing.T, options Options) Report {
@@ -85,8 +84,7 @@ func runOnce(t *testing.T, options Options) Report {
 		t.Fatal(err)
 	}
 
-	options.Old, options.New = "old", "new"
-	options.Volumes, options.Timeout = []string{"/data"}, time.Minute
+	options.Old, options.New, options.Timeout = "old", "new", time.Minute
 
 	report, err := Run(t.Context(), client, options, t.Logf)
 	if err != nil {
@@ -96,18 +94,18 @@ func runOnce(t *testing.T, options Options) Report {
 	return report
 }
 
-func answer(text string) func(http.ResponseWriter) {
+func saying(text string) func(http.ResponseWriter) {
 	return func(res http.ResponseWriter) {
 		fmt.Fprint(res, text)
 	}
 }
 
 func TestReportsWhatRan(t *testing.T) {
-	docker := newMovingTags(answer(`{"Version":"29.9.3"}`))
+	docker := newMovingTags(&dyingDocker{created: map[string]int{}}, saying(`{"Version":"29.9.3"}`))
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
-	momus := Build{Version: "v1.2.3", Commit: "0123456"}
-	report := runOnce(t, Options{Momus: momus})
+	larxus := Build{Version: "v1.2.3", Commit: "0123456"}
+	report := runOnce(t, Options{Larxus: larxus, Volumes: []string{"/data"}})
 
 	if report.Old != "old" || report.New != "new" {
 		t.Errorf("names = %q and %q, want them as they were typed", report.Old, report.New)
@@ -121,8 +119,8 @@ func TestReportsWhatRan(t *testing.T) {
 		t.Errorf("new image = %+v, want %+v", report.NewImage, want)
 	}
 
-	if report.Momus != momus || report.DockerVersion != "29.9.3" {
-		t.Errorf("momus = %+v, Docker = %q", report.Momus, report.DockerVersion)
+	if report.Larxus != larxus || report.DockerVersion != "29.9.3" {
+		t.Errorf("larxus = %+v, Docker = %q", report.Larxus, report.DockerVersion)
 	}
 
 	if want := map[string]int{"sha256:old1": 3, "sha256:new1": 4}; !maps.Equal(docker.ran, want) {
@@ -130,14 +128,26 @@ func TestReportsWhatRan(t *testing.T) {
 	}
 }
 
+func TestStartAgainUsesTheSameImage(t *testing.T) {
+	ports := &portsDocker{open: map[string][]string{"old": {"53/udp"}, oldAgain: {"53/udp"}, "new": {""}}}
+	docker := newMovingTags(ports, saying("{}"))
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	runOnce(t, Options{})
+
+	if want := map[string]int{"sha256:old1": 4, "sha256:new1": 2}; !maps.Equal(docker.ran, want) {
+		t.Errorf("containers were made from %v, want %v", docker.ran, want)
+	}
+}
+
 func TestUnknownDockerVersion(t *testing.T) {
-	docker := newMovingTags(nil)
+	docker := newMovingTags(&dyingDocker{}, nil)
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
 	refuse := func(res http.ResponseWriter) { http.Error(res, "no", http.StatusForbidden) }
 
 	for name, version := range map[string]func(http.ResponseWriter){
-		"refused": refuse, "empty": answer(""), "without a version": answer("{}"), "not JSON": answer("29"),
+		"refused": refuse, "empty": saying(""), "without a version": saying("{}"), "not JSON": saying("29"),
 	} {
 		docker.version = version
 
@@ -148,20 +158,20 @@ func TestUnknownDockerVersion(t *testing.T) {
 }
 
 func TestMasksWhatRan(t *testing.T) {
-	t.Setenv("DOCKER_HOST", serveAsDocker(t, newMovingTags(answer(`{"Version":"29.9.3"}`))))
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, newMovingTags(&dyingDocker{}, saying(`{"Version":"29.9.3"}`))))
 
 	report := runOnce(t, Options{
-		Env:   []string{"A_TOKEN=registry", "B_TOKEN=v1.2.3", "C_TOKEN=0123456", "D_TOKEN=29.9.3", "E_TOKEN=new1"},
-		Momus: Build{Version: "v1.2.3", Commit: "0123456"},
+		Env:    []string{"A_TOKEN=registry", "B_TOKEN=v1.2.3", "C_TOKEN=0123456", "D_TOKEN=29.9.3", "E_TOKEN=new1"},
+		Larxus: Build{Version: "v1.2.3", Commit: "0123456"},
 	})
 
 	want := Report{
-		Momus: Build{Version: masked, Commit: masked}, DockerVersion: masked,
+		Larxus: Build{Version: masked, Commit: masked}, DockerVersion: masked,
 		OldImage: Image{ID: "sha256:old1", Digest: masked + "/old@sha256:abc"},
 		NewImage: Image{ID: "sha256:" + masked, Digest: masked + "/new@sha256:abc"},
 	}
 
-	if report.Momus != want.Momus || report.DockerVersion != want.DockerVersion ||
+	if report.Larxus != want.Larxus || report.DockerVersion != want.DockerVersion ||
 		report.OldImage != want.OldImage || report.NewImage != want.NewImage {
 		t.Errorf("got %+v, want %+v", report, want)
 	}

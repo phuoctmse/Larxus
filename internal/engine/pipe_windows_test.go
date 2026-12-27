@@ -28,13 +28,15 @@ const (
 	pipeBufferSize      = 4096
 	tokenQuery          = 0x8
 	currentThread       = ^uintptr(1)
+	manualReset         = 1
+	skipCompletionPort  = 1
 	errPipeConnected    = syscall.Errno(535)
 	errAnonymousToken   = syscall.Errno(1347)
 	mustFinishWithin    = 10 * time.Second
 	largerThanAnyBuffer = 1 << 20
 )
 
-func newPipeName() string { return "momus-test-" + rand.Text() }
+func newPipeName() string { return "larxus-test-" + rand.Text() }
 
 func windowsProc(library, name string) *syscall.LazyProc {
 	return syscall.NewLazyDLL(library).NewProc(name)
@@ -72,14 +74,22 @@ func (p serverPipe) Read(buffer []byte) (int, error) {
 }
 
 func (p serverPipe) waitForClient() error {
-	var (
-		overlapped syscall.Overlapped
-		count      uint32
-	)
+	event, _, err := windowsProc("kernel32.dll", "CreateEventW").Call(0, manualReset, 0, 0)
+	if event == 0 {
+		return err
+	}
+
+	return errors.Join(p.waitForClientOn(event), syscall.CloseHandle(syscall.Handle(event)))
+}
+
+func (p serverPipe) waitForClientOn(event uintptr) error {
+	overlapped := syscall.Overlapped{HEvent: syscall.Handle(event | skipCompletionPort)}
 
 	connected, _, err := windowsProc("kernel32.dll", "ConnectNamedPipe").Call(
 		p.handle, uintptr(unsafe.Pointer(&overlapped)))
 	if connected == 0 && errors.Is(err, syscall.ERROR_IO_PENDING) {
+		var count uint32
+
 		connected, _, err = windowsProc("kernel32.dll", "GetOverlappedResult").Call(
 			p.handle, uintptr(unsafe.Pointer(&overlapped)), uintptr(unsafe.Pointer(&count)), 1)
 	}
@@ -315,7 +325,7 @@ func TestPipeReadsWhileItWrites(t *testing.T) {
 	t.Parallel()
 
 	pipe := connectedPipe(t)
-	sent := bytes.Repeat([]byte("momus"), largerThanAnyBuffer)
+	sent := bytes.Repeat([]byte("larxus"), largerThanAnyBuffer)
 	results := make(chan error, 2)
 
 	go func() {

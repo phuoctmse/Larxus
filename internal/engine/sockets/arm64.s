@@ -27,6 +27,16 @@ start:
 	tbnz w0, #31, fail
 	adr x1, tcp6
 	bl copy
+	mov x0, #1
+	adr x1, mark
+	mov x2, #end - mark
+	mov x8, #64
+	svc #0
+	adr x1, udp
+	bl copy
+	tbnz w0, #31, fail
+	adr x1, udp6
+	bl copy
 	mov x0, #0
 	b quit
 fail:
@@ -63,4 +73,10 @@ tcp:
 	.asciz "/proc/net/tcp"
 tcp6:
 	.asciz "/proc/net/tcp6"
+udp:
+	.asciz "/proc/net/udp"
+udp6:
+	.asciz "/proc/net/udp6"
+mark:
+	.ascii "udp\n"
 end:

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/compare"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 func fullReport() compare.Report {
 	return compare.Report{
 		Old: "app:1", New: "app:2",
-		Momus: compare.Build{Version: "v1.2.3", Commit: commit}, DockerVersion: "29.9.3",
+		Larxus: compare.Build{Version: "v1.2.3", Commit: commit}, DockerVersion: "29.9.3",
 		OldImage: compare.Image{ID: "sha256:" + oldHash, Digest: "team/app@sha256:" + manifest},
 		NewImage: compare.Image{ID: "sha256:" + newHash},
 		Checks:   []compare.Check{{Name: "start", Status: compare.OK, Detail: "both start"}},
@@ -41,7 +41,7 @@ func TestTextReport(t *testing.T) {
 		"No break found in 1 checks. This does not prove the swap is safe. Not checked: 0. (1.5s)\n"
 
 	unknown := fullReport()
-	unknown.OldImage.Digest, unknown.DockerVersion, unknown.Momus.Commit = "", "", ""
+	unknown.OldImage.Digest, unknown.DockerVersion, unknown.Larxus.Commit = "", "", ""
 
 	for _, test := range []struct {
 		name   string
@@ -52,13 +52,13 @@ func TestTextReport(t *testing.T) {
 			"everything is known", fullReport(),
 			"\napp:1 -> app:2\n" +
 				"old: aaaaaaaaaaaa (team/app@sha256:eeeeeeeeeeee...), new: cccccccccccc\n" +
-				"momus v1.2.3 (commit 0123456789ab), Docker 29.9.3" + checks,
+				"larxus v1.2.3 (commit 0123456789ab), Docker 29.9.3" + checks,
 		},
 		{
 			"as little as possible is known", unknown,
 			"\napp:1 -> app:2\n" +
 				"old: aaaaaaaaaaaa, new: cccccccccccc\n" +
-				"momus v1.2.3 (commit unknown), Docker version unknown" + checks,
+				"larxus v1.2.3 (commit unknown), Docker version unknown" + checks,
 		},
 	} {
 		var stdout bytes.Buffer
@@ -87,7 +87,7 @@ func TestJSONReport(t *testing.T) {
   ],
   "seconds": 1.5,
 `
-		full = start + `  "momus": {
+		full = start + `  "larxus": {
     "version": "v1.2.3",
     "commit": "` + commit + `"
   },
@@ -101,7 +101,7 @@ func TestJSONReport(t *testing.T) {
   }
 }
 `
-		little = start + `  "momus": {
+		little = start + `  "larxus": {
     "version": "v1.2.3"
   },
   "oldImage": {
@@ -115,7 +115,7 @@ func TestJSONReport(t *testing.T) {
 	)
 
 	unknown := fullReport()
-	unknown.OldImage.Digest, unknown.DockerVersion, unknown.Momus.Commit = "", "", ""
+	unknown.OldImage.Digest, unknown.DockerVersion, unknown.Larxus.Commit = "", "", ""
 
 	for want, report := range map[string]compare.Report{full: fullReport(), little: unknown} {
 		var stdout bytes.Buffer
@@ -161,9 +161,9 @@ func TestRunSaysWhatItUsed(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Setenv("DOCKER_HOST", "unix://"+socket)
 
-	momus := momusBuild()
-	if momus.Version == "" {
-		t.Fatal("momus does not know its version")
+	larxus := larxusBuild()
+	if larxus.Version == "" {
+		t.Fatal("larxus does not know its version")
 	}
 
 	for _, test := range []struct {
@@ -171,10 +171,10 @@ func TestRunSaysWhatItUsed(t *testing.T) {
 		want  []string
 	}{
 		{nil, []string{
-			"old: aaaaaaaaaaaa, new: cccccccccccc\n", "momus " + momus.Version + " (commit ", "Docker 29.9.3\n",
+			"old: aaaaaaaaaaaa, new: cccccccccccc\n", "larxus " + larxus.Version + " (commit ", "Docker 29.9.3\n",
 		}},
 		{[]string{"-json"}, []string{
-			oldHash, newHash, `"version": "` + momus.Version + `"`, `"dockerVersion": "29.9.3"`,
+			oldHash, newHash, `"version": "` + larxus.Version + `"`, `"dockerVersion": "29.9.3"`,
 		}},
 	} {
 		var stdout bytes.Buffer
