@@ -41,7 +41,7 @@ func TestUnreadablePortsSkipThePortsCheck(t *testing.T) {
 		t.Fatalf("the run stopped: %v", err)
 	}
 
-	if got := judgePorts(facts, Facts{}); got.Status != Skip || !strings.Contains(got.Detail, "riscv64") {
+	if got := judgePorts(facts, Facts{}, Options{}); got.Status != Skip || !strings.Contains(got.Detail, "riscv64") {
 		t.Errorf("got %+v, want a skip that names the architecture", got)
 	}
 }
