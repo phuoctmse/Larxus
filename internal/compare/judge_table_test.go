@@ -517,7 +517,8 @@ func TestJudgeDataFromTheOldImage(t *testing.T) {
 		{"the old image answers on standard error, the new one differs", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
 			seen.result.read = onlyWarned("0")
-		}, Break, "does not see data written by the old one (0)"},
+		}, Note, "-read prints nothing on standard output and 0 on standard error; " +
+			"this line of the old answer is missing: 42"},
 		{"the new image reads nothing", func(seen *situation) {
 			seen.result.read = answered("")
 		}, Break, "does not see data written by the old one (no output)"},
@@ -633,8 +634,116 @@ func TestJudgeOldDataWithOtherLines(t *testing.T) {
 		{"only the new image prints something, a warning", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered(""), answered("")
 			seen.result.read = onlyWarned("no such key\nHINT")
-		}, Break, "the -read command prints no such key on the new image, but nothing on the old one"},
+		}, Note, "the -read command prints no such key on the new image, but nothing on the old one"},
 	}))
+}
+
+func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
+	t.Parallel()
+
+	const (
+		onData   = "on data written by the old image, "
+		noOutput = onData + "-read prints nothing on standard output"
+		notRead  = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
+		notKept  = "both start again, but -read printed nothing on standard output; add -write"
+		kill     = "; it did not stop on that data and was killed after 10s; on its own data it stops in 0.5s"
+	)
+
+	silent := answered("")
+
+	for _, test := range []struct {
+		name             string
+		oldRead, newRead Probe
+		kept, oldData    Check
+		keptNoWrite      Check
+		oldDataNoWrite   Check
+	}{
+		{
+			"only the new image warns", silent, onlyWarned("deprecated\nHINT"),
+			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
+				"no output on the old image and deprecated on the new one"},
+			Check{Status: Note, Detail: onData + "the -read command prints deprecated on the new image, " +
+				"but nothing on the old one"},
+			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notRead},
+		},
+		{
+			"each prints another warning", onlyWarned("w1"), onlyWarned("w2"),
+			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
+				"w1 on the old image and w2 on the new one"},
+			Check{Status: Note, Detail: noOutput + " and w2 on standard error; " +
+				"this line of the old answer is missing: w1"},
+			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notRead + "; this line of the old answer is missing: w1"},
+		},
+		{
+			"a line comes less often", onlyWarned("w1\nw1"), onlyWarned("w1"),
+			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
+				"w1 on the old image and w1 on the new one"},
+			Check{Status: Note, Detail: noOutput + " and w1 on standard error; " +
+				"it prints this line of the old answer less often, 1 instead of 2 times: w1"},
+			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notRead +
+				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
+		},
+		{
+			"the new image prints one line more", onlyWarned("w1"), onlyWarned("w1\nw2"),
+			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
+				"w1 on the old image and w1 on the new one"},
+			Check{Status: Note, Detail: noOutput + "; on standard error it also prints: w2"},
+			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notRead},
+		},
+		{
+			"the whole answer is gone", onlyWarned("w1"), silent,
+			Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
+				"but w1 on the old one"},
+			Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
+				"(no output); this line of the old answer is missing: w1"},
+			Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
+				"but w1 on the old one"},
+			Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
+				"(no output); this line of the old answer is missing: w1"},
+		},
+	} {
+		for _, write := range []bool{true, false} {
+			for _, killed := range []bool{false, true} {
+				seen := healthy()
+				seen.oldFacts.Read, seen.oldFacts.ReadAgain = test.oldRead, test.oldRead
+				seen.newFacts.Read, seen.newFacts.ReadAgain = test.newRead, test.newRead
+				seen.result.read, seen.result.ending.Killed = test.newRead, killed
+
+				kept, oldData := test.kept, test.oldData
+				if !write {
+					seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+					kept, oldData = test.keptNoWrite, test.oldDataNoWrite
+				}
+
+				if killed && oldData.Status != Break {
+					oldData.Detail += kill
+				}
+
+				kept.Name, oldData.Name = checkRecreate, checkOldData
+				report := Report{Checks: seen.judge()}
+
+				var unchecked []string
+
+				for _, want := range []Check{kept, oldData} {
+					if !slices.Contains(report.Checks, want) {
+						t.Errorf("%s, -write %t, killed %t: want %+v in %+v", test.name, write, killed, want, report.Checks)
+					}
+
+					if want.Status == Skip {
+						unchecked = append(unchecked, want.Name)
+					}
+				}
+
+				if got := report.Unchecked([]string{checkRecreate, checkOldData}); !slices.Equal(got, unchecked) {
+					t.Errorf("%s, -write %t: -require finds %q, want %q", test.name, write, got, unchecked)
+				}
+			}
+		}
+	}
 }
 
 func TestJudgeKeptDataInAnotherOrder(t *testing.T) {
@@ -703,7 +812,7 @@ func TestJudgeKeptDataWithoutAWriteCommand(t *testing.T) {
 		{"each prints only another warning", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
 			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("deprecated"), onlyWarned("deprecated")
-		}, Note, "prints insecure on the old image and deprecated on the new one"},
+		}, Skip, "both start again, but -read printed nothing on standard output; add -write"},
 		{"both warn, and the new image does not restart", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
 			seen.newFacts.Read = onlyWarned("insecure")
@@ -760,7 +869,7 @@ func TestJudgeOldDataWithoutAWriteCommand(t *testing.T) {
 		{"each prints only another warning", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
 			seen.result.read = onlyWarned("deprecated")
-		}, Break, "does not see data written by the old one (deprecated)"},
+		}, Skip, notChecked + "; this line of the old answer is missing: insecure"},
 		{"only the old image prints something", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
 		}, Break, "does not see data written by the old one (no output)"},
