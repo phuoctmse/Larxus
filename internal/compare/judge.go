@@ -3,6 +3,7 @@ package compare
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -121,7 +122,7 @@ func newPlaces(oldStrays, newStrays []Stray) []string {
 
 func shorten(places []string) []string {
 	if hidden := len(places) - maxListedPlaces; hidden > 0 {
-		return append(places[:maxListedPlaces], fmt.Sprintf("%d more", hidden))
+		return append(slices.Clip(places[:maxListedPlaces]), fmt.Sprintf("%d more", hidden))
 	}
 
 	return places
@@ -344,14 +345,22 @@ func readinessHint(facts Facts, options Options) string {
 	return maybeNotStarted
 }
 
+func mayStillOpenPorts(facts Facts, options Options) bool {
+	return len(facts.Ports) == 0 && readinessHint(facts, options) != ""
+}
+
 func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 	if reason := cmp.Or(oldFacts.PortsError, newFacts.PortsError); reason != "" {
 		return checkf(checkPorts, Skip, "%s", reason)
 	}
 
-	oldHint := readinessHint(oldFacts, options)
-	if len(oldFacts.Ports) == 0 && oldHint != "" {
-		return checkf(checkPorts, Skip, "the old image listens on no reachable port%s", oldHint)
+	unsure := cmp.Or(oldFacts.PortsUnsure, newFacts.PortsUnsure)
+	passing := slices.Concat(oldFacts.PassingPorts, newFacts.PassingPorts)
+	remark := portsRemark(passing, unsure)
+
+	if unsure == "" && mayStillOpenPorts(oldFacts, options) {
+		return checkf(checkPorts, Skip, "the old image listens on no reachable port%s%s",
+			readinessHint(oldFacts, options), remark)
 	}
 
 	closed := minus(oldFacts.Ports, newFacts.Ports)
@@ -359,15 +368,30 @@ func judgePorts(oldFacts, newFacts Facts, options Options) Check {
 
 	switch {
 	case len(closed) > 0:
-		return checkf(checkPorts, Break, "the new image no longer listens on %s%s",
-			strings.Join(closed, ", "), readinessHint(newFacts, options))
+		return checkf(checkPorts, Break, "the new image no longer listens on %s%s%s",
+			strings.Join(closed, ", "), readinessHint(newFacts, options), remark)
+	case unsure != "":
+		return checkf(checkPorts, Skip, "%s%s", unsure, portsRemark(passing, ""))
 	case len(opened) > 0:
-		return checkf(checkPorts, Note, "the new image also listens on %s", strings.Join(opened, ", "))
+		return checkf(checkPorts, Note, "the new image also listens on %s%s", strings.Join(opened, ", "), remark)
 	case len(oldFacts.Ports) == 0:
-		return checkf(checkPorts, OK, "neither listens on a reachable port")
+		return checkf(checkPorts, OK, "neither listens on a reachable port%s", remark)
 	default:
-		return checkf(checkPorts, OK, "both listen on %s", strings.Join(oldFacts.Ports, ", "))
+		return checkf(checkPorts, OK, "both listen on %s%s", strings.Join(oldFacts.Ports, ", "), remark)
 	}
+}
+
+func portsRemark(passing []string, unsure string) string {
+	remark := ""
+	if len(passing) > 0 {
+		remark = "; not counted, because not every start had them open: " + strings.Join(shorten(passing), ", ")
+	}
+
+	if unsure != "" {
+		remark += "; " + unsure
+	}
+
+	return remark
 }
 
 func judgeUser(oldFacts, newFacts Facts) Check {

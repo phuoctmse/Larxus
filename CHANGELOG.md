@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `ports` names the protocol of each port, such as `8080/tcp`.
 - `-write` runs two more times on the new image: on its own data after the
   container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
@@ -48,6 +49,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
   one was noted as written outside.
+- `ports` also compares UDP ports. When the new image no longer listened on one, the
+  check was ok. When only one image has a UDP port, momus starts that image again, and
+  counts the port only when each start has it.
+- `ports` is skipped only for more than about 20,000 sockets, not for about 400.
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
