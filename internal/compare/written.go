@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const minEntriesToGroup = 3

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -85,7 +85,7 @@ func (f Facts) hadNothingToRead(newRead Probe) bool {
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
 	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 
-	name := "momus-" + r.runID + "-" + side.side
+	name := "larxus-" + r.runID + "-" + side.side
 	first, second := name+"-1", name+"-2"
 
 	defer r.removeContainer(ctx, first)
@@ -472,6 +472,6 @@ func (r *runner) removeContainer(ctx context.Context, name string) {
 	defer cancel()
 
 	if err := r.docker.RemoveWithAnonymousVolumes(ctx, name); err != nil && !engine.IsNotFound(err) {
-		r.logf("could not remove container %s: %v (run: momus clean)", name, err)
+		r.logf("could not remove container %s: %v (run: larxus clean)", name, err)
 	}
 }

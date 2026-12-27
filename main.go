@@ -13,15 +13,15 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/phuoctmse/momus/internal/compare"
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
-const usage = `momus: can the new image replace the old one?
+const usage = `larxus: can the new image replace the old one?
 
 Usage:
-  momus [flags] OLD_IMAGE NEW_IMAGE
-  momus clean      remove what interrupted runs left behind
+  larxus [flags] OLD_IMAGE NEW_IMAGE
+  larxus clean      remove what interrupted runs left behind
 
 Both images run at the same time, with temporary volumes and no network.
 Exit code: 0 nothing broke, 1 something broke, 2 could not compare
@@ -76,7 +76,7 @@ func (a app) run(ctx context.Context, args []string) int {
 
 	if err := checkArguments(flags); err != nil {
 		code := a.fail(err)
-		fmt.Fprintln(a.stderr, "Run momus -h for the usage and the flags.")
+		fmt.Fprintln(a.stderr, "Run larxus -h for the usage and the flags.")
 
 		return code
 	}
@@ -95,7 +95,7 @@ func (a app) run(ctx context.Context, args []string) int {
 }
 
 func (a app) fail(err error) int {
-	fmt.Fprintln(a.stderr, "momus:", err)
+	fmt.Fprintln(a.stderr, "larxus:", err)
 
 	return exitCouldNotCompare
 }
@@ -127,7 +127,7 @@ func versionLine(override string, build *debug.BuildInfo) string {
 		}
 	}
 
-	return fmt.Sprintf("momus %s (commit %s, %s)", number, commit, build.GoVersion)
+	return fmt.Sprintf("larxus %s (commit %s, %s)", number, commit, build.GoVersion)
 }
 
 func (a app) clean(ctx context.Context) int {
@@ -179,7 +179,7 @@ func (a app) report(report compare.Report, required []string, asJSON bool) int {
 
 	switch {
 	case unchecked != "" && asJSON:
-		fmt.Fprintln(a.stderr, "momus: required but not checked:", unchecked)
+		fmt.Fprintln(a.stderr, "larxus: required but not checked:", unchecked)
 	case unchecked != "":
 		fmt.Fprintln(a.stdout, "Required but not checked:", unchecked)
 	default:

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/phuoctmse/momus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/compare"
 )
 
 func parseOptions(t *testing.T, args ...string) (compare.Options, error) {

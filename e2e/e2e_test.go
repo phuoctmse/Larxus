@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/compare"
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/compare"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const base = `FROM scratch
@@ -32,8 +32,8 @@ CMD ["/app","serve"]
 `
 
 const (
-	ownerVariable = "MOMUS_E2E_OWNER"
-	fixtureLabel  = "momus-fixture"
+	ownerVariable = "LARXUS_E2E_OWNER"
+	fixtureLabel  = "larxus-fixture"
 )
 
 const (
@@ -96,10 +96,10 @@ func dockerfiles() map[string]string {
 
 func owner() string { return os.Getenv(ownerVariable) }
 
-func imageRef(name string) string { return "momus-fixture:" + owner() + "-" + name }
+func imageRef(name string) string { return "larxus-fixture:" + owner() + "-" + name }
 
 func TestMain(m *testing.M) {
-	folder, err := os.MkdirTemp("", "momus")
+	folder, err := os.MkdirTemp("", "larxus")
 	if err != nil {
 		panic(err)
 	}
@@ -179,7 +179,7 @@ func connect(t *testing.T) *engine.Client {
 	return docker
 }
 
-func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
+func runLarxus(t *testing.T, options compare.Options) (compare.Report, error) {
 	t.Helper()
 
 	report, err := compare.Run(t.Context(), connect(t), options, t.Logf)
@@ -252,7 +252,7 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 		{"fragile", []string{"start", oldData}, "cannot keep the value"},
 	} {
 		t.Run(test.image, func(t *testing.T) {
-			report, err := runMomus(t, compareOptions("base", test.image))
+			report, err := runLarxus(t, compareOptions("base", test.image))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +288,7 @@ func TestFindsOldDataThatCanOnlyBeRead(t *testing.T) {
 }
 
 func TestVolumeInsideAnAnonymousOneIsAllOK(t *testing.T) {
-	report, err := runMomus(t, compareOptions("nested", "around"))
+	report, err := runLarxus(t, compareOptions("nested", "around"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestNamesTheVolumeThatTheOldImageUses(t *testing.T) {
 	options := compareOptions("nested", "base")
 	options.Volumes, options.Write, options.Read = []string{"/data"}, nil, nil
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestReadingNothingWithoutWriteIsNotChecked(t *testing.T) {
 		options := compareOptions("base", image)
 		options.Write, options.Read = nil, readsNothing
 
-		report, err := runMomus(t, options)
+		report, err := runLarxus(t, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +343,7 @@ func TestReadingNothingWithoutWriteIsNotChecked(t *testing.T) {
 }
 
 func TestWarningWhileReadingIsOnlyANote(t *testing.T) {
-	report, err := runMomus(t, compareOptions("base", "warns"))
+	report, err := runLarxus(t, compareOptions("base", "warns"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestNewWarningOnOldDataFailsOnlyWhenAsked(t *testing.T) {
 	for _, image := range []string{"base", "rebuilt"} {
 		options.New = imageRef(image)
 
-		report, err := runMomus(t, options)
+		report, err := runLarxus(t, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,7 +398,7 @@ func TestWarningsOfTheOldImageAreNotNew(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			test.options.FailOnWarning = true
 
-			report, err := runMomus(t, test.options)
+			report, err := runLarxus(t, test.options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -435,7 +435,7 @@ func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
 	options := compareOptions("base", "reversed")
 	options.Write = []string{app, "put", "first\nsecond\nthird"}
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestSaysWhenReadPrintedNothing(t *testing.T) {
 	options := compareOptions("base", "rebuilt")
 	options.Write = []string{app, "put", ""}
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +504,7 @@ func TestComparesUDPPorts(t *testing.T) {
 		{"base", "changing", compare.Note, "the new image also listens on 5353/udp; not counted"},
 	} {
 		t.Run(test.oldName+" to "+test.newName, func(t *testing.T) {
-			report, err := runMomus(t, compareOptions(test.oldName, test.newName))
+			report, err := runLarxus(t, compareOptions(test.oldName, test.newName))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -547,7 +547,7 @@ func TestDataStoredUnderTheHostNameNeedsTheSameName(t *testing.T) {
 			options := compareOptions(test.oldName, test.newName)
 			options.Hostname = test.hostname
 
-			report, err := runMomus(t, options)
+			report, err := runLarxus(t, options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -577,10 +577,10 @@ func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {
 	other.Owner = "other-than-" + owner()
 
 	for _, docker := range []*engine.Client{own, other} {
-		leaveBehind(t, docker, "momus-"+docker.Owner)
+		leaveBehind(t, docker, "larxus-"+docker.Owner)
 	}
 
-	want := []string{"container momus-" + owner() + "\n", "volume momus-" + owner() + "\n"}
+	want := []string{"container larxus-" + owner() + "\n", "volume larxus-" + owner() + "\n"}
 	if left := leftovers(t); !slices.Equal(left, want) {
 		t.Errorf("leftovers = %q, want %q", left, want)
 	}
@@ -613,7 +613,7 @@ func leaveBehind(t *testing.T, docker *engine.Client, name string) {
 func checkBreaks(t *testing.T, options compare.Options, want []string, mentionedAs string) {
 	t.Helper()
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestFindsWhatBreaksOnlyUnderALimit(t *testing.T) {
 
 			options.Old, options.New = options.New, options.Old
 
-			_, err := runMomus(t, options)
+			_, err := runLarxus(t, options)
 			if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
 				t.Errorf("the old image breaks under the limit: err = %v", err)
 			}
@@ -659,7 +659,7 @@ func TestSameBehaviourUnderEveryLimitIsAllOK(t *testing.T) {
 			options := compareOptions("base", image)
 			options.ReadOnly, options.CapDrop, options.Memory = true, []string{"ALL"}, memoryLimit
 
-			report, err := runMomus(t, options)
+			report, err := runLarxus(t, options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -675,7 +675,7 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 	options := compareOptions("base", "moved")
 	options.Ready, options.Write, options.Read, options.Health = nil, nil, nil, nil
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +729,7 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 			options := compareOptions(test.oldName, test.newName)
 			options.Ready, options.Write, options.Read = nil, nil, nil
 
-			report, err := runMomus(t, options)
+			report, err := runLarxus(t, options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,7 +741,7 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 			options.Ready, options.Timeout = []string{app, "listening"}, time.Minute
 			options.Env = []string{"SLOW=" + (2 * options.Settle).String()}
 
-			if report, err = runMomus(t, options); err != nil {
+			if report, err = runLarxus(t, options); err != nil {
 				t.Fatal(err)
 			}
 
@@ -757,7 +757,7 @@ func TestHidesSecretsPrintedByTheImage(t *testing.T) {
 		options := compareOptions("base", "crash")
 		options.Env = []string{"DB_PASSWORD=" + value}
 
-		report, err := runMomus(t, options)
+		report, err := runLarxus(t, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -768,7 +768,7 @@ func TestHidesSecretsPrintedByTheImage(t *testing.T) {
 
 		options.Old, options.New = options.New, options.Old
 
-		_, err = runMomus(t, options)
+		_, err = runLarxus(t, options)
 		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
 			t.Error(err)
 		}
@@ -779,18 +779,18 @@ func TestNoNetworkByDefault(t *testing.T) {
 	options := compareOptions("base", "base")
 
 	options.Ready = []string{app, "offline"}
-	if _, err := runMomus(t, options); err != nil {
+	if _, err := runLarxus(t, options); err != nil {
 		t.Fatal(err)
 	}
 
 	options.AllowNetwork, options.Timeout = true, 2*time.Second
-	if _, err := runMomus(t, options); err == nil {
+	if _, err := runLarxus(t, options); err == nil {
 		t.Error("the check for a network interface never fails, so it proves nothing")
 	}
 }
 
 func TestRefusesABrokenBaseline(t *testing.T) {
-	_, err := runMomus(t, compareOptions("crash", "base"))
+	_, err := runLarxus(t, compareOptions("crash", "base"))
 	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
 		t.Errorf("err = %v", err)
 	}
@@ -801,7 +801,7 @@ func TestMissingReadyCommandBlamesNoImage(t *testing.T) {
 	options.Ready = []string{"/bin/sh", "-c", "/app ok"}
 
 	for range 2 {
-		report, err := runMomus(t, options)
+		report, err := runLarxus(t, options)
 		if err == nil || !strings.Contains(err.Error(), "the -ready command is not in "+imageRef("noshell")) {
 			t.Errorf("err = %v\n%+v", err, report.Checks)
 		}
@@ -817,7 +817,7 @@ func TestMissingReadyCommandBlamesNoImage(t *testing.T) {
 func TestVolumesComeFromTheNewImageWhenTheOldHasNone(t *testing.T) {
 	checkBreaks(t, compareOptions("novolume", "uid"), []string{oldData}, "permission denied")
 
-	report, err := runMomus(t, compareOptions("novolume", "base"))
+	report, err := runLarxus(t, compareOptions("novolume", "base"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -830,7 +830,7 @@ func TestVolumesComeFromTheNewImageWhenTheOldHasNone(t *testing.T) {
 func TestRefusesToReadWithoutAVolume(t *testing.T) {
 	options := compareOptions("novolume", "novolume")
 
-	if _, err := runMomus(t, options); err == nil || !strings.Contains(err.Error(), "-v") {
+	if _, err := runLarxus(t, options); err == nil || !strings.Contains(err.Error(), "-v") {
 		t.Errorf("err = %v, want advice to use -v", err)
 	}
 
@@ -841,14 +841,14 @@ func TestRefusesToReadWithoutAVolume(t *testing.T) {
 func TestCommandReplacesTheCommandOfBothImagesInEveryRun(t *testing.T) {
 	options := compareOptions("wrongcmd", "wrongcmd")
 
-	_, err := runMomus(t, options)
+	_, err := runLarxus(t, options)
 	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
 		t.Fatalf("the image works with its own command, so it proves nothing: %v", err)
 	}
 
 	options.Command = []string{app, "serve"}
 
-	report, err := runMomus(t, options)
+	report, err := runLarxus(t, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -870,7 +870,7 @@ func TestFindsABreakThatOnlyTheCommandCauses(t *testing.T) {
 	} {
 		options.Command = test.command
 
-		report, err := runMomus(t, options)
+		report, err := runLarxus(t, options)
 		if err != nil {
 			t.Fatal(err)
 		}

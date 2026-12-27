@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (

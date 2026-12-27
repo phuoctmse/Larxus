@@ -5,11 +5,11 @@ code cannot show.
 
 ## Arguments
 
-- Reading flags stops at the first image name. momus does not accept flags after
+- Reading flags stops at the first image name. larxus does not accept flags after
   it, because then it is unclear where an image name ends and a command begins.
   It names the flag instead, also when only one image name came before it.
 - What comes after the images may hold a secret, such as the value of a late `-e`.
-  So only the names of flags that momus has are printed. An unknown one after the
+  So only the names of flags that larxus has are printed. An unknown one after the
   images is not repeated: `-pSECRET` would show the secret.
 - The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
   it is a password, and no pattern can tell that from an image name.
@@ -28,7 +28,7 @@ code cannot show.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
 - An old image without a `VOLUME` may still keep data. The new image's `VOLUME`s
-  are then the best guess, and momus says that it uses them. Otherwise a rollback
+  are then the best guess, and larxus says that it uses them. Otherwise a rollback
   to an image that has one would be compared without its data.
 - `-write` and `-read` without any volume are refused. Nothing could survive the
   container, so every check that uses them would be skipped.
@@ -46,14 +46,14 @@ code cannot show.
   long as it was not given.
 - Docker judges the host name, as it does for capabilities. An empty one counts as
   not given. From 29.7.0 on, Docker refuses one that is too long when the container is
-  created, so momus stops with Docker's message and blames no image. Before that the
-  container fails to start, tried with 29.6.2, and momus says that the old image does
+  created, so larxus stops with Docker's message and blames no image. Before that the
+  container fails to start, tried with 29.6.2, and larxus says that the old image does
   not pass. The exit code is 2 either way.
 - The accepted limit of that: Docker accepts names that a service may not, such as
-  `mq 1` for RabbitMQ, and with `-ready` momus then says that the old image does not
+  `mq 1` for RabbitMQ, and with `-ready` larxus then says that the old image does not
   pass, with exit code 2 and the name only in the log. Without `-ready`, a service that
   fails late counts as started.
-- If the old image itself does not work, there is nothing to compare with. momus
+- If the old image itself does not work, there is nothing to compare with. larxus
   then stops with a `BaselineError`.
 
 ## Limits
@@ -61,13 +61,13 @@ code cannot show.
 - `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.
   They apply to every container of a run, so a limit that the old image cannot
   stand ends in a `BaselineError`.
-- `docker run -m` alone also allows as much swap as memory. momus allows none:
+- `docker run -m` alone also allows as much swap as memory. larxus allows none:
   otherwise the same image would be killed on a machine without swap and only
   be slow on one with swap. A kernel that cannot limit swap ignores this.
 - Docker drops a memory limit with only a warning when the machine cannot apply
-  it. momus reads the limit back and stops when it is gone, because the result
+  it. larxus reads the limit back and stops when it is gone, because the result
   would be about a run without a limit.
-- Docker checks the capability names, so momus needs no list that goes stale.
+- Docker checks the capability names, so larxus needs no list that goes stale.
 - With a read-only root, the volumes under test stay writable. Docker still
   lists changes and reads files, so finding where data went works as before.
 
@@ -83,9 +83,11 @@ code cannot show.
 - Removing a container also removes its anonymous volumes.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
-- Every resource has the label `io.github.phuoctmse.momus`. `momus clean` finds
+- Every resource has the label `io.github.phuoctmse.larxus`. `larxus clean` finds
   what to remove by that label, whatever its value. The value is the client's
-  `Owner`. momus always uses the same one, and only the end-to-end tests set it.
+  `Owner`. larxus always uses the same one, and only the end-to-end tests set it.
+- `larxus clean` also removes what has `io.github.phuoctmse.momus`, the label of
+  Momus v0.1.0, asked for on its own because Docker joins label filters with AND.
 
 ## Readiness
 
@@ -106,11 +108,11 @@ code cannot show.
 - A longer `-settle` only moves the problem, because the time an image needs depends
   on how busy the machine is.
 - The accepted limits of that: a new image that is only slower can still give a false
-  break. An old image that had opened only some of its ports when momus looked can
+  break. An old image that had opened only some of its ports when larxus looked can
   still hide that another one closed. An image that is stopped while it is setting up
   may stop on its own then, but not once it runs. An old image that really has no port
   needs `-ready` or a `HEALTHCHECK` for a result.
-- When the `-ready` command cannot be started, momus asks again. The container
+- When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
   nothing about the image, old or new: the image may well have started. Without
@@ -118,29 +120,29 @@ code cannot show.
   in exit code 0.
 - When a container exits while a command starts in it, Docker can answer with `no such
   file or directory`, because the process it wanted to join is gone. That reads like
-  a missing command. So before momus says that a command is missing, it looks whether
+  a missing command. So before larxus says that a command is missing, it looks whether
   the container still runs. An exit is then reported as one, with the log.
 - One look is not enough. After an exit Docker said for up to 1.4 seconds that the
-  container still runs, measured in 113 containers on a busy machine. momus looks for
+  container still runs, measured in 113 containers on a busy machine. larxus looks for
   2 seconds.
 - It looks that long only after `no such file or directory`. The other answer for a
   missing command, `executable file not found`, comes from a search inside the
   container, so an exit does not cause it. Docker gave it for a command that exists
-  only when a missing one ran in the container at the same time, which momus never
+  only when a missing one ran in the container at the same time, which larxus never
   does. A command given by its name is therefore reported as missing at once, also
   when the image exits soon after.
 - The accepted limits of that: a missing command given as a path gets the same answer
-  as an exit, so momus waits. This includes `/bin/sh`, which runs `-health`. If the
+  as an exit, so larxus waits. This includes `/bin/sh`, which runs `-health`. If the
   image exits within those 2 seconds, a missing `-ready` command is reported as an
-  exit. If only the new image lacks the `-write`, `-read` or `-health` command, momus
+  exit. If only the new image lacks the `-write`, `-read` or `-health` command, larxus
   looks 2 seconds longer at it than at the old one. When both images exit at about
   that time, only the new one is blamed.
 - Docker has other answers for an exit, such as `procReady not received`, `error
-  executing setns process`, or an exit code without any text. After those momus looks
+  executing setns process`, or an exit code without any text. After those larxus looks
   only once, as after any answer. So when Docker reports the exit late, `-write`,
   `-read` or `-health` can count as a command that failed, and the exit is not named.
-- An image can still exit after it became ready, while momus runs its commands.
-  Docker then answers with an error that does not say why. So momus looks at the
+- An image can still exit after it became ready, while larxus runs its commands.
+  Docker then answers with an error that does not say why. So larxus looks at the
   container after the commands, and an exit counts as a failed start, restart or
   start on the old data, with the exit code and the log. If the container still
   runs, the error is a real one and stops the run.
@@ -153,13 +155,13 @@ code cannot show.
 
 ## Commands without a shell
 
-- `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
+- `-command`, `-ready`, `-write` and `-read` are split into arguments by larxus.
   Images without a shell can then run them. Quotes and backslashes work.
 - A shell operator that is a word of its own, neither quoted nor escaped, is refused
   before anything is created. Without a shell it would be one more argument. Some
   programs then print an error and still exit with code 0, so nothing is stored, both
   images show the same nothing, and the data checks pass.
-- momus does not run such a command through `/bin/sh` itself, because that would
+- larxus does not run such a command through `/bin/sh` itself, because that would
   break images that have no shell. The message names the flag and the operator but
   not the rest of the command, which may hold a secret.
 - Only `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`, `>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and
@@ -202,9 +204,9 @@ code cannot show.
 - Anonymous volumes count as outside the volumes under test. They disappear with
   the container too.
 - A volume can be mounted inside another one. Docker's archive of the outer folder
-  then holds the files of both. momus counts a file only for the innermost mount,
+  then holds the files of both. larxus counts a file only for the innermost mount,
   because that is the volume that keeps or loses it.
-- Docker's change list names every folder above a change. momus keeps the top
+- Docker's change list names every folder above a change. larxus keeps the top
   of each new tree and the files that were modified in place.
 - When three or more things were written in one folder, the folder is reported
   once.
@@ -216,7 +218,7 @@ code cannot show.
 - Open ports are in `/proc/net/tcp` and `/proc/net/udp`, and in `tcp6` and `udp6` for
   IPv6. They show the network of the process that reads them. The host's `/proc` is
   out of reach when Docker runs in a VM, and the image may have no program to read a
-  file. So momus starts a second container in the network of the first one, with its
+  file. So larxus starts a second container in the network of the first one, with its
   own small program.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
@@ -238,7 +240,7 @@ code cannot show.
   port from 32768 up.
 - Some servers ask others from random ports below 32768 without connecting, as DNS
   servers do. That looks like a listener, and each start has other ports. So when only
-  one image has a UDP port open, momus starts that image again, from empty, on new
+  one image has a UDP port open, larxus starts that image again, from empty, on new
   volumes and with the same commands. The port counts only when that start has it too.
   Without such a difference there is no extra start.
 - Two starts can share a random port by chance: with 26 of them about once in 50 runs.
@@ -291,17 +293,17 @@ code cannot show.
 - An image can start on old data and read it, but not write to it. This happens
   when it runs as another user. It then loses what is new, often without a
   message, so `old data` looks for it in two ways.
-- The first way needs no command. momus lists what the new image wrote on its own
+- The first way needs no command. larxus lists what the new image wrote on its own
   volume after it was ready, and looks at the same places on the old data. It is a
   break when a place belongs to another uid and only its owner may write.
 - That list is made after the new image ran on the old data, so an image that
   changes the owner when it starts is not blamed.
 - A file that cannot be written may still be replaced by a new one. So when the
   image changed the folder too, the folder decides.
-- momus stays silent when it cannot be sure: a process runs as root, the group or
+- larxus stays silent when it cannot be sure: a process runs as root, the group or
   others may write, or the uid is not known. It does not see access lists.
-- Docker's clock and the clock of momus can differ. The time when an image was
-  ready is therefore Docker's start time plus the time momus waited.
+- Docker's clock and the clock of larxus can differ. The time when an image was
+  ready is therefore Docker's start time plus the time larxus waited.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -342,7 +344,7 @@ code cannot show.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
-  counts as data, because momus knows no client's format. The checks can then be ok.
+  counts as data, because larxus knows no client's format. The checks can then be ok.
 - Only standard output is compared. A new image often reads the data and warns
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error
@@ -350,7 +352,7 @@ code cannot show.
 - The accepted limit of that note: the new image may have damaged the data and only
   warn. In the PostgreSQL case the new C library sorts text in another way, so an
   index no longer fits its table. A `-read` that lists the table prints every line and
-  gets a note, while a lookup through the index misses rows. momus sees only the lines
+  gets a note, while a lookup through the index misses rows. larxus sees only the lines
   that `-read` prints, so a `-read` that looks values up through the index finds more.
 - `-fail-on-warning` makes that note a break of `old data`. It is off by default,
   because many warnings are harmless. `recreate` does not look at warnings, with or
@@ -442,7 +444,7 @@ code cannot show.
 
 ## Docker API
 
-- The client covers only the calls momus needs, over a unix socket or, on
+- The client covers only the calls larxus needs, over a unix socket or, on
   Windows, a named pipe. The host name in `http://docker` is a placeholder, and
   nothing leaves the machine.
 - A pipe on another machine is refused, because Docker would then run there. A
@@ -454,9 +456,9 @@ code cannot show.
 - Any program can create a pipe with Docker's name while Docker is not running.
   The pipe is opened so that its server sees an anonymous client and cannot act
   as the user.
-- A pipe is busy when all its instances are taken. That passes quickly, so momus
+- A pipe is busy when all its instances are taken. That passes quickly, so larxus
   asks again for up to 10 seconds.
-- momus sends no input to the commands it runs. So the request never has to be
+- larxus sends no input to the commands it runs. So the request never has to be
   half-closed, which a byte pipe cannot do. The answer ends when Docker closes
   the pipe or sends an empty message, and Go reads both as the end.
 - The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
@@ -503,7 +505,7 @@ code cannot show.
 - `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
   test hardly depends on the speed of the machine. Without `-ready` that time is an
   hour, so the image never gets there. With `-ready` it is twice the settle time, and
-  the command connects to the port, so momus waits as long as it takes. One case does
+  the command connects to the port, so larxus waits as long as it takes. One case does
   depend on it: when only the new image is slow and there is no `-ready`, the old image
   must open its port within the settle time. It does nothing slow before that.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
@@ -516,7 +518,7 @@ code cannot show.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
-  uses it in its image tags and as the value of momus's label, and looks only
+  uses it in its image tags and as the value of larxus's label, and looks only
   for leftovers with that value. The client sets the label itself, so it is also
   on what an interrupted run created. Comparing lists from before and after
   would blame one run for what the other creates.
