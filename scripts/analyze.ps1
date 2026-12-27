@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $options = @{
-    Path = $root
+    Path = [WildcardPattern]::Escape($root)
     Recurse = $true
     Settings = Join-Path $root 'PSScriptAnalyzerSettings.psd1'
     ErrorAction = 'SilentlyContinue'
@@ -9,7 +9,7 @@ $options = @{
 }
 $tries = 3
 
-$rules = @((Get-ScriptAnalyzerRule).RuleName)
+$rules = @(Get-ScriptAnalyzerRule | ForEach-Object RuleName)
 if ($rules.Count -eq 0) { throw 'PSScriptAnalyzer lists no rules' }
 
 $findings = @()
