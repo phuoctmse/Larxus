@@ -126,14 +126,16 @@ The PostgreSQL command finds a break in `start` and `old data`, exit code `1`:
 | `-` | **Not checked.** It may still break. | If the reason names a flag, add it. If the new image did not stay up, fix the `BREAK` first. |
 | `BREAK` | The swap would break this. | Do not swap yet. Read the detail; the log of the new image often names the cause. |
 
-A `-` does not change the exit code, so look at `Not checked` before you trust a `0`.
+A `-` does not change the exit code, unless `-require` names that check. So look at
+`Not checked` before you trust a `0`.
 
 After a `BREAK`, look at which check broke:
 
 - `start` runs on an empty volume, so converting data does not help there:
   `postgres:18` wants its volume at `/var/lib/postgresql`. Do not just add
   `-v /var/lib/postgresql` to the command above: `postgres:17` keeps its data
-  elsewhere, so `recreate` and `old data` become `-` and the exit code is `0`.
+  elsewhere, so `recreate` and `old data` become `-` and the exit code is `0`,
+  unless `-require` names one of them.
 - `old data` means that the new image cannot use the old files. Convert them with the
   database's own tools (for PostgreSQL `pg_upgrade`, or dump and restore) or, where
   the database supports it, go through a version between, as in the
@@ -197,7 +199,7 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | nothing broke; checks may have been skipped |
+| `0` | nothing broke; checks that `-require` does not name may have been skipped |
 | `1` | something broke |
 | `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` did not run |
 
@@ -218,18 +220,19 @@ When the new image prints the lines of `-read` in another order, that is a note,
 a break.
 
 A check that could not run is printed as `-` with the reason. It is never
-counted as passed, but it does not change the exit code. In CI, name the checks
-that must run with `-require`, or `all`. When one of them did not run and nothing
-broke, the exit code is `2`, and the last line names it:
+counted as passed, but it does not change the exit code, unless `-require` names that
+check. In CI, name the checks that must run with `-require`, or `all`. When one of them
+did not run and nothing broke, the exit code is `2`, and the last line names it:
 
 ```sh
 momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
 With `-json` that line goes to standard error. `all` asks for `-health`, `-read` and a
-volume: a `VOLUME` of an image or `-v`. Give `-write` too. momus may not notice that it
-is missing: when `-read` prints nothing on both images, `recreate` and `old data` can
-still be ok.
+volume: a `VOLUME` of an image or `-v`. Give `-write` too. Without it, `recreate`
+and `old data` can still be ok when `-read` prints something on standard output, such as
+data that the image made at startup. When it prints nothing there on both images, they
+are skipped, so `-require` notices, unless the two print different warnings.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, momus only waits until the image stayed up for
@@ -253,8 +256,12 @@ The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
-prints nothing on standard output on both, `recreate` and `old data` are skipped. A
-warning on standard error does not count as data.
+prints nothing on standard output on both, `recreate` and `old data` are skipped, also
+when both print the same warning on standard error.
+
+When `-read` prints nothing on standard output on both images, what it prints on
+standard error is still compared, with or without `-write`. If that differs, even if
+only in a warning, `old data` can be a break although no data is lost.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.

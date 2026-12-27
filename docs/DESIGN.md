@@ -236,6 +236,10 @@ code cannot show.
 - An image that is killed only when it stops on the old data gets a note. It may
   fail to save, or still be busy with converting the data. When there is already a
   note about what it reads, both are shown.
+- When `old data` is not checked, because there is no `-write` and `-read` printed
+  nothing, such a kill does not turn it into a note. The check stays not checked, so
+  `-require` still counts it, and its text names the kill after the advice to add
+  `-write`.
 
 ## Data that -read prints
 
@@ -252,7 +256,7 @@ code cannot show.
 - Only standard output counts as something there. Clients such as `mysql` and
   `redis-cli` print a warning about a password on the command line on standard error,
   also when they find nothing. When the two images differ on standard error, that is
-  still judged as usual.
+  still judged as usual, and can be a false break of `old data`.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,

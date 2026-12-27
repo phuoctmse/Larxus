@@ -42,7 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before. An image that is killed only when it stops on the old data gets a note.
 - `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
   no `-write` and `-read` prints nothing on standard output on both images. They were
-  ok before, although no data was checked.
+  ok before, although no data was checked. `old data` still says when the new image was
+  killed on the old data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
