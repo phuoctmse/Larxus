@@ -210,11 +210,21 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 }
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
-	return judgeUsingOldData(oldFacts, newFacts, result, options).notingEmptyAnswers(oldFacts.Read, result.read)
+	warning, failure := result.read.newWarning(oldFacts.Read), ""
+	if options.FailOnWarning {
+		failure = oldFacts.warningNeverPrinted(result.read)
+	}
+
+	check := judgeUsingOldData(oldFacts, newFacts, result, options, cmp.Or(failure, warning))
+	if check.Status == Note && failure != "" {
+		check.Status = Break
+	}
+
+	return check.notingEmptyAnswers(oldFacts.Read, result.read)
 }
 
-func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
-	check := judgeReadingOldData(oldFacts, result, options)
+func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options, warning string) Check {
+	check := judgeReadingOldData(oldFacts, result, options, warning)
 	if check.Status == Break || !result.ran || !oldFacts.Restarted {
 		return check
 	}
@@ -242,7 +252,7 @@ func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options
 	}
 }
 
-func judgeReadingOldData(oldFacts Facts, result upgrade, options Options) Check {
+func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warning string) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
@@ -268,7 +278,7 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options) Check 
 		return checkf(checkOldData, Skip,
 			"the new image starts on the old data, but -read printed nothing on standard output; add -write")
 	default:
-		return judgeSameLines(oldFacts.Read, result.read)
+		return judgeSameLines(result.read.rearranged(oldFacts.Read), warning)
 	}
 }
 
@@ -298,10 +308,8 @@ func judgeOtherLines(oldRead, newRead Probe) Check {
 		"the new image starts but does not see data written by the old one (%s); %s", said(newRead), loss)
 }
 
-func judgeSameLines(oldRead, newRead Probe) Check {
+func judgeSameLines(change, warning string) Check {
 	const reads = "the new image reads data written by the old one"
-
-	change, warning := newRead.rearranged(oldRead), newRead.newWarning(oldRead)
 
 	switch {
 	case change != "" && warning != "":

@@ -95,8 +95,9 @@ momus -v /data \
 In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
 `export MSYS_NO_PATHCONV=1` first, or it turns `/data` into a Windows path.
 
-`-ready`, `-write` and `-read` run without a shell. A command with `&&`, a pipe or a
-variable does not do what it says there; put it in `sh -c '...'`.
+`-ready`, `-write` and `-read` run without a shell. A shell operator that is a word of
+its own, such as `&&` or `|`, is refused with exit code `2`, and a variable is passed on
+as text. Put a command that needs them in `sh -c '...'`.
 
 ### Read the result
 
@@ -219,6 +220,15 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
 
+When `-read` prints other warnings on the old data than it did on the old image, that
+is a note too. With `-fail-on-warning` it is a break of `old data`, with exit code `1`,
+if a line of them is new: the old image printed it neither at first nor after its
+container was recreated. Warnings are what the command prints on standard error.
+
+```sh
+momus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
+```
+
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed, but it does not change the exit code unless `-require` names that
 check. In CI, name the checks that must run with `-require`, or `all`. When one of
@@ -317,6 +327,11 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
   because the image that lacks the port is not started again.
 - `ports` is also skipped when a container has more than about 20,000 sockets.
 - `ports` is skipped for images that are neither amd64 nor arm64.
+- A new image can damage old data and only warn about it. `-read` checks only the
+  lines it prints, so a damaged index stays hidden when `-read` just lists the data.
+  A `-read` that looks each value up through the index finds more.
+- momus keeps the first 64 KiB of what `-read` prints, warnings included. A warning
+  that comes after a longer list is not seen.
 - An old image that never opens a port needs `-ready` or a `HEALTHCHECK` for a result
   in `ports`.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
@@ -325,8 +340,8 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Thirty-two small images built `FROM scratch`: twelve broken in one way each,
-  three that break only under a limit, two for `-command`, one that only warns,
+- Thirty-three small images built `FROM scratch`: twelve broken in one way each,
+  three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, one that stores its data under its host name, one that starts
   slowly, five with UDP ports, three that behave alike and must raise nothing

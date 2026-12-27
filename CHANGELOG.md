@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `-fail-on-warning` makes a warning of `-read` on old data that the old image never
+  printed a break of `old data`, with exit code 1. Without it, it stays a note.
 - `-hostname` sets the host name of every container of both images, for images that
   store their data under it. `recreate` and `old data` were always skipped for them;
   the skip now names the flag.
