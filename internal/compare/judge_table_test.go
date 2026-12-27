@@ -806,7 +806,7 @@ func TestJudgeOldDataWithOtherLines(t *testing.T) {
 		}, Break, "this line of the old answer is missing: (an empty line)"},
 		{"no output", func(seen *situation) {
 			seen.result.read = answered("")
-		}, Break, "does not see data written by the old one (no output); this line of the old answer is missing: a"},
+		}, Break, "(no output); these lines of the old answer are missing: a | b | c"},
 		{"a line too many", func(seen *situation) {
 			seen.result.read = answered("d\na\nb\nc")
 		}, Break, "prints all data written by the old image, but also more than the old one did: d"},
@@ -865,20 +865,23 @@ func stderrCases() []stderrCase {
 		{
 			"each prints another warning", onlyWarned("w1"), onlyWarned("w2"),
 			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
-				"w1 on the old image and w2 on the new one"},
+				"w1 on the old image and w2 on the new one; " +
+				"this line of the old answer is missing: w1"},
 			Check{Status: Note, Detail: noOutput + " and w2 on standard error; " +
 				"this line of the old answer is missing: w1"},
-			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notKept + "; this line of the old answer is missing: w1"},
 			Check{Status: Skip, Detail: notRead + "; this line of the old answer is missing: w1"},
 			true,
 		},
 		{
 			"a line comes less often", onlyWarned(strings.Repeat("w1\n", 2)), onlyWarned("w1"),
 			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
-				"w1 on the old image and w1 on the new one"},
+				"w1 on the old image and w1 on the new one; " +
+				"it prints this line of the old answer less often, 1 instead of 2 times: w1"},
 			Check{Status: Note, Detail: noOutput + " and w1 on standard error; " +
 				"it prints this line of the old answer less often, 1 instead of 2 times: w1"},
-			Check{Status: Skip, Detail: notKept},
+			Check{Status: Skip, Detail: notKept +
+				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
 			Check{Status: Skip, Detail: notRead +
 				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
 			false,
@@ -973,8 +976,11 @@ func TestJudgeSaysWhatChangedAfterTheContainerWasRecreated(t *testing.T) {
 		lost  = "DATA LOST: it was readable, then gone once the container was recreated ("
 		also  = "after the container was recreated, the -read command prints every line it printed before, and also: "
 		first = "the -read command prints nothing at first, and x once the container was recreated"
+		onOut = "after the container was recreated, the -read command prints on standard output " +
+			"every line it printed there before, and also: "
 		other = "the -read command printed nothing on standard output before the container was recreated, " +
-			"and other lines afterwards: w2; this line is gone: w1"
+			"and other lines afterwards: w2; "
+		gone = other + "this line of the first answer is missing: w1"
 	)
 
 	for _, test := range []struct {
@@ -982,13 +988,18 @@ func TestJudgeSaysWhatChangedAfterTheContainerWasRecreated(t *testing.T) {
 		read, again Probe
 		detail      string
 	}{
-		{"a line more", answered("a"), answered("a\nb"), also + "b"},
-		{"the same line more often", answered("a"), answered("a\na"), also + "a"},
+		{"a line more", answered("a"), answered("a\nb"), onOut + "b"},
+		{"the same line more often", answered("a"), answered("a\na"), onOut + "a"},
 		{"another warning more", onlyWarned("w1"), onlyWarned("w1\nw2"), also + "w2"},
 		{"nothing at first", answered(""), answered("x"), first},
 		{"a warning only afterwards", answered(""), onlyWarned("x"), first},
-		{"another warning", onlyWarned("w1"), onlyWarned("w2"), other},
-		{"an answer replaces a warning", onlyWarned("w1"), answered("w2"), other},
+		{"another warning", onlyWarned("w1"), onlyWarned("w2"), gone},
+		{"an answer replaces a warning", onlyWarned("w1"), answered("w2"), gone},
+		{
+			"a warning comes less often", onlyWarned(strings.Repeat("w1\n", 2)), onlyWarned("w1\nw2"),
+			other + "it prints this line of the first answer less often, 1 instead of 2 times: w1",
+		},
+		{"a failing read with another warning", onlyWarned("w1"), failed("w2"), lost + "w2)"},
 		{"another value", answered("42"), answered("0"), lost + "0)"},
 		{"a line is gone and another one comes", answered("a\nb"), answered("a\nc"), lost + "a)"},
 		{"no answer", answered("42"), answered(""), lost + "no output)"},
@@ -1025,6 +1036,97 @@ func TestJudgeNamesWriteOnlyWhenItWasGiven(t *testing.T) {
 		got := judgeRecreate(seen.oldFacts, seen.newFacts, seen.options)
 		if want := (Check{Name: checkRecreate, Status: Skip, Detail: test.detail}); got != want {
 			t.Errorf("got %+v, want %+v", got, want)
+		}
+	}
+}
+
+func TestJudgeNamesSeveralMissingLines(t *testing.T) {
+	t.Parallel()
+
+	const (
+		noOutput = "on data written by the old image, -read prints nothing on standard output and "
+		notRead  = "the new image starts on the old data, but -read printed nothing on standard output; add -write; "
+		keeps    = "each keeps what it shows, but the -read command prints "
+		kept     = "both start again, but -read printed nothing on standard output; add -write; "
+		twice    = "these lines of the old answer are missing: version 7 | 42"
+		many     = "these lines of the old answer are missing: a | b | c | d | 2 more"
+		often    = "these lines of the old answer are missing or come less often: a (1 instead of 2 times) | b"
+	)
+
+	long := strings.Repeat("x", 99) + "yz"
+
+	for _, test := range []struct {
+		name, oldOutput, newOutput, loss, first string
+	}{
+		{"two", "version 7\n42", "version 8\n0", twice, "version 7 on the old image and version 8"},
+		{"more than four", "a\nb\nc\nd\ne\nf", "z", many, "a on the old image and z"},
+		{"one less often and one gone", strings.Repeat("a\n", 2) + "b", "a", often, "a on the old image and a"},
+		{
+			"a long line", long + "\n42", "0",
+			"these lines of the old answer are missing: " + long[:100] + "... | 42",
+			long + " on the old image and 0",
+		},
+	} {
+		for _, write := range []bool{true, false} {
+			seen := healthy()
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned(test.oldOutput), onlyWarned(test.oldOutput)
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned(test.newOutput), onlyWarned(test.newOutput)
+			seen.result.read = onlyWarned(test.newOutput)
+
+			recreate := Check{checkRecreate, Note, keeps + test.first + " on the new one; " + test.loss, false}
+			oldData := Check{checkOldData, Note, noOutput + firstLine(test.newOutput) + " on standard error; " +
+				test.loss, false}
+
+			if !write {
+				seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+				recreate.Status, recreate.Detail = Skip, kept+test.loss
+				oldData.Status, oldData.Detail = Skip, notRead+test.loss
+			}
+
+			checks := seen.judge()
+			for _, want := range []Check{recreate, oldData} {
+				if !slices.Contains(checks, want) {
+					t.Errorf("%s, -write %t: want %+v in %+v", test.name, write, want, checks)
+				}
+			}
+		}
+	}
+}
+
+func TestJudgeMasksALineBeforeItIsCut(t *testing.T) {
+	t.Parallel()
+
+	const secret = "hunter2-hunter2"
+
+	seen := healthy()
+	seen.options.Env = []string{"PASSWORD=" + secret}
+	line := strings.Repeat("x", 95) + secret
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned(line), onlyWarned(line)
+	seen.result.read = onlyWarned("0")
+
+	got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+	if !strings.HasSuffix(got.Detail, "is missing: "+strings.Repeat("x", 95)+masked) {
+		t.Errorf("got %+v, want the secret masked", got)
+	}
+}
+
+func TestFailOnWarningNamesTheNewLineNotTheExtraOne(t *testing.T) {
+	t.Parallel()
+
+	const also = "on data written by the old image, -read prints nothing on standard output; " +
+		"on standard error it also prints: "
+
+	for failOnWarning, want := range map[bool]Check{
+		false: {Name: checkOldData, Status: Note, Detail: also + "w1"},
+		true:  {Name: checkOldData, Status: Break, Detail: also + "w2"},
+	} {
+		seen := healthy()
+		seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("w1"), onlyWarned("w1")
+		seen.result.read = onlyWarned(strings.Repeat("w1\n", 2) + "w2")
+		seen.options.FailOnWarning = failOnWarning
+
+		if got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options); got != want {
+			t.Errorf("FailOnWarning %t: got %+v, want %+v", failOnWarning, got, want)
 		}
 	}
 }
@@ -1095,7 +1197,8 @@ func TestJudgeKeptDataWithoutAWriteCommand(t *testing.T) {
 		{"each prints only another warning", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
 			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("deprecated"), onlyWarned("deprecated")
-		}, Skip, "both start again, but -read printed nothing on standard output; add -write"},
+		}, Skip, "-read printed nothing on standard output; add -write; " +
+			"this line of the old answer is missing: insecure"},
 		{"both warn, and the new image does not restart", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("insecure"), onlyWarned("insecure")
 			seen.newFacts.Read = onlyWarned("insecure")

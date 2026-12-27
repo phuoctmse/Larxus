@@ -66,8 +66,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   killed on the old data.
 - When `-read` prints nothing on standard output on both images, another or a new
   warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
-  which skips `recreate` too, and `old data` names a line of the old answer that is
-  missing. A new image that prints nothing at all where the old one printed something
+  which skips `recreate` too, and both checks name the lines of the old answer that
+  are missing. A new image that prints nothing at all where the old one printed something
   is still a break, and so is a new line on standard error with `-fail-on-warning`.
 - `recreate` no longer says `DATA LOST` when `-read` only printed more after the
   container was recreated, or other lines where it printed nothing on standard output
@@ -81,8 +81,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   changes its own order no longer makes both checks a skip.
 - Lines of `-read` that differ only in the white space at their ends, such as the
   indent, are a note too, not a break.
-- When the new image does not read the old data, `old data` names a line that is
-  missing, or one that is too many. It showed only the first line of the new answer.
+- When the new image does not read the old data, `old data` names the lines that are
+  missing, up to four, or one that is too many. It showed only the first line of the new answer.
 - Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
   an old image that may still be starting. When it has no open port, or is killed when
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so

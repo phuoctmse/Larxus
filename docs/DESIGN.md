@@ -341,10 +341,13 @@ code cannot show.
   also when they find nothing.
 - When neither image prints on standard output, standard error that differs is no
   break, because it may well be only a warning. With `-write` it is a note, without it
-  a skip, in `recreate` and `old data` alike. `old data` names a line of the old answer
-  that is missing, so that the loss of an answer is never silent. A new image that
+  a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
+  that are missing, so that the loss of an answer is never silent. A new image that
   prints nothing at all where the old one printed something is still a break: the
   whole answer is gone.
+- Missing lines are named up to four, then counted, and a line is cut after 100
+  characters, to keep the report readable. A line is masked before it is cut, because
+  the masker cannot find a part of a secret.
 - Two accepted limits of that. A real answer that exists only on standard error and
   changes is only a note. A warning that disappears, so that nothing is printed, is
   still a break.
@@ -404,7 +407,7 @@ code cannot show.
 - Empty lines do count, because an empty value may be one. An empty line at either
   end of the answer is trimmed, so moving it there or away is still a break.
 - On the old data, a line that is missing or a line too many is a break. The report
-  names a line that is missing, because the first line of the answer rarely shows
+  names the lines that are missing, because the first line of the answer rarely shows
   what is wrong. When the old image printed nothing, any output is a break too.
 - The client keeps 64 KiB of an answer, and the rest is cut off before the lines are
   compared. So for a longer answer, another order can still be a break. It then

@@ -22,6 +22,8 @@ const maxListedPlaces = 4
 
 const maybeNotStarted = ", but it may not have finished starting; add -ready to be sure"
 
+const notKeptBack = "both start again, but -read printed nothing on standard output; add -write"
+
 const notReadBack = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
 
 const (
@@ -149,7 +151,7 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either%s",
 			hostnameAdvice(options))
 	default:
-		return judgeKeptData(oldFacts, newFacts).
+		return judgeKeptData(oldFacts, newFacts, options).
 			notingEmptyAnswers(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
 	}
 }
@@ -162,7 +164,9 @@ func hostnameAdvice(options Options) string {
 	return "; if it stores data under its host name, set one with -hostname"
 }
 
-func judgeKeptData(oldFacts, newFacts Facts) Check {
+func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
+	mask := newMasker(options.Env)
+
 	switch {
 	case newFacts.Write.CommandMissing || newFacts.Read.CommandMissing:
 		return checkf(checkRecreate, Skip,
@@ -174,20 +178,19 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 		return checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
 			said(newFacts.Read))
 	case !newFacts.keepsData():
-		return judgeChangedData(newFacts.Read, newFacts.ReadAgain)
+		return judgeChangedData(newFacts.Read, newFacts.ReadAgain, mask)
 	case !newFacts.Read.showsSameAs(oldFacts.Read) && newFacts.Read.showsNothing(oldFacts.Read):
 		return checkf(checkRecreate, Break,
 			"the -read command prints no data on the new image (%s), but %s on the old one",
 			said(newFacts.Read), said(oldFacts.Read))
 	case oldFacts.hadNothingToRead(newFacts.Read):
-		return checkf(checkRecreate, Skip,
-			"both start again, but -read printed nothing on standard output; add -write")
+		return checkf(checkRecreate, Skip, "%s%s", notKeptBack, lostOnStderr(oldFacts.Read, newFacts.Read, mask))
 	default:
-		return compareKeptData(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
+		return compareKeptData(oldFacts.Read, newFacts.Read, newFacts.ReadAgain, mask)
 	}
 }
 
-func judgeChangedData(read, again Probe) Check {
+func judgeChangedData(read, again Probe, mask func(string) string) Check {
 	before, after := read.linesLike(read), again.linesLike(read)
 	missing, added := withoutEach(before, after), withoutEach(after, before)
 
@@ -195,6 +198,10 @@ func judgeChangedData(read, again Probe) Check {
 	case again.OK && len(missing) == 0 && read.Output == "":
 		return checkf(checkRecreate, Break,
 			"the -read command prints nothing at first, and %s once the container was recreated", said(again))
+	case again.OK && len(missing) == 0 && read.Stdout != "":
+		return checkf(checkRecreate, Break,
+			"after the container was recreated, the -read command prints on standard output "+
+				"every line it printed there before, and also: %s", shown(added[0]))
 	case again.OK && len(missing) == 0:
 		return checkf(checkRecreate, Break,
 			"after the container was recreated, the -read command prints every line it printed before, and also: %s",
@@ -202,14 +209,14 @@ func judgeChangedData(read, again Probe) Check {
 	case again.OK && read.Stdout == "" && again.Output != "" && len(added) > 0:
 		return checkf(checkRecreate, Break,
 			"the -read command printed nothing on standard output before the container was recreated, "+
-				"and other lines afterwards: %s; this line is gone: %s", shown(added[0]), shown(missing[0]))
+				"and other lines afterwards: %s; %s", shown(added[0]), lostLine(before, after, firstAnswer, mask))
 	default:
 		return checkf(checkRecreate, Break,
 			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(again))
 	}
 }
 
-func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
+func compareKeptData(oldRead, newRead, newReadAgain Probe, mask func(string) string) Check {
 	between, afterwards := newRead.rearranged(oldRead), newReadAgain.rearranged(newRead)
 	if afterwards != "" {
 		afterwards = "the new image prints its lines " + afterwards + " after the container is recreated"
@@ -219,7 +226,7 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 	case !newRead.showsSameLinesAs(oldRead):
 		detail := fmt.Sprintf(
 			"each keeps what it shows, but the -read command prints %s on the old image and %s on the new one",
-			said(oldRead), said(newRead))
+			said(oldRead), said(newRead)) + lostOnStderr(oldRead, newRead, mask)
 		if afterwards != "" {
 			detail += "; " + afterwards
 		}
@@ -299,9 +306,9 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warnin
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))
 	case !result.read.showsSameLinesAs(oldFacts.Read) && result.read.printsOnlyStderr(oldFacts.Read):
-		return judgeOtherStderr(oldFacts, result.read, warning)
+		return judgeOtherStderr(oldFacts, result.read, warning, newMasker(options.Env))
 	case !result.read.showsSameLinesAs(oldFacts.Read):
-		return judgeOtherLines(oldFacts.Read, result.read)
+		return judgeOtherLines(oldFacts.Read, result.read, newMasker(options.Env))
 	case oldFacts.hadNothingToRead(result.read):
 		return checkf(checkOldData, Skip, "%s", notReadBack)
 	default:
@@ -309,14 +316,14 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warnin
 	}
 }
 
-func judgeOtherLines(oldRead, newRead Probe) Check {
+func judgeOtherLines(oldRead, newRead Probe, mask func(string) string) Check {
 	oldLines, newLines := oldRead.linesLike(oldRead), newRead.linesLike(oldRead)
 	if len(oldLines) == 0 {
 		return checkf(checkOldData, Break, "on data written by the old image, "+
 			"the -read command prints %s on the new image, but nothing on the old one", said(newRead))
 	}
 
-	loss := lostLine(oldLines, newLines)
+	loss := lostLine(oldLines, newLines, oldAnswer, mask)
 	if loss == "" {
 		return checkf(checkOldData, Break,
 			"the new image prints all data written by the old image, but also more than the old one did: %s",
@@ -327,11 +334,11 @@ func judgeOtherLines(oldRead, newRead Probe) Check {
 		"the new image starts but does not see data written by the old one (%s); %s", said(newRead), loss)
 }
 
-func judgeOtherStderr(oldFacts Facts, newRead Probe, warning string) Check {
+func judgeOtherStderr(oldFacts Facts, newRead Probe, warning string, mask func(string) string) Check {
 	const onData = "on data written by the old image, "
 
 	oldLines, newLines := oldFacts.Read.linesLike(oldFacts.Read), newRead.linesLike(oldFacts.Read)
-	loss := lostLine(oldLines, newLines)
+	loss := lostLine(oldLines, newLines, oldAnswer, mask)
 
 	switch {
 	case oldFacts.hadNothingToRead(newRead) && loss != "":

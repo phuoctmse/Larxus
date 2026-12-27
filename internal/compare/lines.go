@@ -108,19 +108,72 @@ func withoutEach(lines, removed []string) []string {
 	return rest
 }
 
-func lostLine(oldLines, newLines []string) string {
+const (
+	oldAnswer   = "the old answer"
+	firstAnswer = "the first answer"
+)
+
+const maxShownRunes = 100
+
+func lostLine(oldLines, newLines []string, answer string, mask func(string) string) string {
 	missing := withoutEach(oldLines, newLines)
 	if len(missing) == 0 {
 		return ""
 	}
 
-	line := missing[0]
-	if count := countOf(line, newLines); count > 0 {
-		return fmt.Sprintf("it prints this line of the old answer less often, %d instead of %d times: %s",
-			count, countOf(line, oldLines), shown(line))
+	var lines, names []string
+
+	verb := "are missing"
+
+	for _, line := range missing {
+		if slices.Contains(lines, line) {
+			continue
+		}
+
+		lines = append(lines, line)
+		name := clipped(mask(shown(line)))
+
+		if count := countOf(line, newLines); count > 0 {
+			verb = "are missing or come less often"
+			name += fmt.Sprintf(" (%d instead of %d times)", count, countOf(line, oldLines))
+		}
+
+		names = append(names, name)
 	}
 
-	return "this line of the old answer is missing: " + shown(line)
+	if len(lines) > 1 {
+		return fmt.Sprintf("these lines of %s %s: %s", answer, verb, strings.Join(shorten(names), " | "))
+	}
+
+	name := clipped(mask(shown(lines[0])))
+	if count := countOf(lines[0], newLines); count > 0 {
+		return fmt.Sprintf("it prints this line of %s less often, %d instead of %d times: %s",
+			answer, count, countOf(lines[0], oldLines), name)
+	}
+
+	return fmt.Sprintf("this line of %s is missing: %s", answer, name)
+}
+
+func lostOnStderr(oldRead, newRead Probe, mask func(string) string) string {
+	if !newRead.printsOnlyStderr(oldRead) {
+		return ""
+	}
+
+	loss := lostLine(oldRead.linesLike(oldRead), newRead.linesLike(oldRead), oldAnswer, mask)
+	if loss == "" {
+		return ""
+	}
+
+	return "; " + loss
+}
+
+func clipped(line string) string {
+	runes := []rune(line)
+	if len(runes) <= maxShownRunes {
+		return line
+	}
+
+	return string(runes[:maxShownRunes]) + "..."
 }
 
 func countOf(line string, lines []string) int {
