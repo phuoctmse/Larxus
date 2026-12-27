@@ -59,6 +59,116 @@ Or with Go 1.27+. The module path is all lower case:
 go install github.com/phuoctmse/momus@latest
 ```
 
+## First run
+
+Pull both images first; momus does not do that. The image you run now comes first,
+then the one you want. `-write` stores something and `-read` prints it, in temporary
+volumes, never in yours. `momus` is the file you unpacked: put it in your `PATH`, or
+write `./momus`.
+
+PostgreSQL:
+
+```sh
+docker pull postgres:17
+docker pull postgres:18
+momus -e POSTGRES_PASSWORD=momus-only \
+  -ready 'pg_isready -h 127.0.0.1 -U postgres' \
+  -write "psql -U postgres -c 'create table if not exists momus(x int); insert into momus values (42)'" \
+  -read "psql -U postgres -Atc 'select x from momus'" \
+  postgres:17 postgres:18
+```
+
+Redis. Without `-v`, momus takes the `VOLUME` of the old image. `redis:7` has `/data`,
+but `redis:8` has none, so between two `redis:8` images you need `-v`. With `-e`,
+`redis-cli` fails when Redis answers with an error:
+
+```sh
+docker pull redis:7
+docker pull redis:8
+momus -v /data \
+  -ready 'redis-cli -e ping' \
+  -write 'redis-cli -e set momus 42' \
+  -read 'redis-cli -e get momus' \
+  redis:7 redis:8
+```
+
+In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
+`export MSYS_NO_PATHCONV=1` first, or it turns `/data` into a Windows path.
+
+`-ready`, `-write` and `-read` run without a shell. A shell operator that is a word of
+its own, such as `&&` or `|`, is refused with exit code `2`, and a variable is passed on
+as text. Put a command that needs them in `sh -c '...'`.
+
+### Read the result
+
+The Redis command finds no break, exit code `0`:
+
+```text
+ok     start           both start
+ok     data placement  both write to /data
+ok     recreate        data survives in both
+ok     old data        the new image reads data written by the old one
+-      health command  add -health with the command from your Compose file
+ok     ports           both listen on 6379
+ok     user            both run as uid 999
+ok     shutdown        both stop on their own with exit code 0
+
+No break found in 7 checks. This does not prove the swap is safe. Not checked: 1. (13.3s)
+```
+
+The PostgreSQL command finds a break in `start` and `old data`, exit code `1`:
+`postgres:18` does not start with a volume at `/var/lib/postgresql/data`, where
+`postgres:17` keeps its data.
+
+| Line | Means | What to do |
+| --- | --- | --- |
+| `ok` | The check ran and found no break. | Nothing. |
+| `note` | Something differs, but is not counted as a break. | Decide whether it matters to you. |
+| `-` | **Not checked.** It may still break. | If the reason names a flag, add it. If the new image did not stay up, fix the `BREAK` first. |
+| `BREAK` | The swap would break this. | Do not swap yet. Read the detail; the log of the new image often names the cause. |
+
+A `-` does not change the exit code unless `-require` names that check, so look at
+`Not checked` before you trust a `0`.
+
+After a `BREAK`, look at which check broke:
+
+- `start` runs on an empty volume, so converting data does not help there:
+  `postgres:18` wants its volume at `/var/lib/postgresql`. Do not just add
+  `-v /var/lib/postgresql` to the command above: `postgres:17` keeps its data
+  elsewhere, so `recreate` and `old data` become `-` and the exit code is `0`.
+- `old data` means that the new image cannot use the old files. Convert them with the
+  database's own tools (for PostgreSQL `pg_upgrade`, or dump and restore) or, where
+  the database supports it, go through a version between, as in the
+  [example](#example). momus does not convert data, so `old data` stays a break.
+
+### In CI
+
+A step for GitHub Actions on `ubuntu-latest`. It fails when the checksum does not
+match and when momus exits with `1` or `2`:
+
+```yaml
+- name: compare the Redis images
+  env:
+    VERSION: 0.1.0
+    SHA256: aa60a0ec10546843ddbaf1f68a507f79234fb662b32eec47ae6dcebde5664924
+  run: |
+    archive="$RUNNER_TEMP/momus.tar.gz"
+    curl -fsSL -o "$archive" "https://github.com/phuoctmse/Momus/releases/download/v$VERSION/momus_${VERSION}_linux_amd64.tar.gz"
+    echo "$SHA256  $archive" | sha256sum --check
+    tar -xzf "$archive" -C "$RUNNER_TEMP" momus
+    docker pull redis:7
+    docker pull redis:8
+    "$RUNNER_TEMP/momus" -v /data \
+      -ready 'redis-cli -e ping' \
+      -write 'redis-cli -e set momus 42' \
+      -read 'redis-cli -e get momus' \
+      redis:7 redis:8
+```
+
+`SHA256` is the sum of that file in `checksums.txt` of the release. Change it
+together with `VERSION`. Read [Safety](#safety) before you run images from pull
+requests.
+
 ## Build and run
 
 Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
@@ -87,8 +197,11 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `momus -version` prints the version, the commit and the Go version.
 
-Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
-example, the old image itself does not start).
+| Exit code | Meaning |
+| --- | --- |
+| `0` | nothing broke; checks may have been skipped |
+| `1` | something broke |
+| `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` did not run |
 
 ## Checks
 
@@ -99,9 +212,9 @@ example, the old image itself does not start).
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
-| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image |
+| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
-| shutdown | the new image ignores the stop signal and is killed | |
+| shutdown | the new image ignores the stop signal and is killed | `-ready` or a `HEALTHCHECK` to be sure |
 
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
@@ -116,7 +229,26 @@ momus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
 A check that could not run is printed as `-` with the reason. It is never
-counted as passed.
+counted as passed, but it does not change the exit code unless `-require` names that
+check. In CI, name the checks that must run with `-require`, or `all`. When one of
+them did not run and nothing broke, the exit code is `2`, and the last line names it:
+
+```sh
+momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
+```
+
+With `-json` that line goes to standard error. `all` asks for `-health`, `-read` and a
+volume: a `VOLUME` of an image or `-v`. Give `-write` too. momus may not notice that it
+is missing: when `-read` prints nothing on both images, `recreate` and `old data` can
+still be ok.
+
+Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
+a moment to start. Without either, momus only waits until the image stayed up for
+`-settle` (3 seconds by default), and that is a guess. The old image may then have no
+open port yet, or not handle the stop signal yet. `ports` or `shutdown` is skipped in
+that case and asks for `-ready`. When only the new image lacks the port or is killed,
+that is still a break, and the report says that the image may not have finished
+starting.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
@@ -128,11 +260,25 @@ have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise momus stops with exit
 code 2.
 
+In `-command`, `-ready`, `-write` and `-read`, these shell operators are refused with
+exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`,
+`>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and `>&2`. If the images have a shell, write
+`-write "sh -c 'first && second'"`. Quoted or escaped, as in `find ... \;`, they are
+passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
+of several lines is not refused: it is split at the line ends too, into one command.
+
 The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
+
+Some images store their data under the container's host name. Docker gives every
+container a new one, so the data is not found again, and `recreate` and `old data` are
+skipped. If you set `hostname:` in your Compose file, or `docker run --hostname`, pass
+the same name with `-hostname`. Every container of both images then gets it. Without
+it, `recreate` says `DATA LOST` when only the new image stores its data this way. That
+needs `-write` and `-read`; `recreate` is skipped without them.
 
 If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:
@@ -167,16 +313,19 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
   A `-read` that looks each value up through the index finds more.
 - momus keeps the first 64 KiB of what `-read` prints, warnings included. A warning
   that comes after a longer list is not seen.
+- An old image that never opens a port needs `-ready` or a `HEALTHCHECK` for a result
+  in `ports`.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
 
 ## What it has been tested on
 
-- Twenty-six small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-eight small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read,
+  that all may read, one that stores its data under its host name, one that starts
+  slowly,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

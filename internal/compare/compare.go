@@ -29,9 +29,10 @@ const (
 )
 
 type Check struct {
-	Name   string `json:"name"`
-	Status Status `json:"status"`
-	Detail string `json:"detail"`
+	Name      string `json:"name"`
+	Status    Status `json:"status"`
+	Detail    string `json:"detail"`
+	Unchecked bool   `json:"-"`
 }
 
 type Report struct {
@@ -62,6 +63,7 @@ type Options struct {
 	Env          []string
 	Volumes      []string
 	User         string
+	Hostname     string
 	Command      []string
 	Ready        []string
 	Write, Read  []string
@@ -327,7 +329,7 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 		result.write, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, result.read, result.write)
 	if err == nil && !running.State.Running {
 		result.startError = r.exitedAfterReady(ctx, running)
 	}

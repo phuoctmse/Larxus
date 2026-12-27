@@ -3,6 +3,19 @@
 Code in this repository has no comments. This file holds the reasons that the
 code cannot show.
 
+## Arguments
+
+- Reading flags stops at the first image name. momus does not accept flags after
+  it, because then it is unclear where an image name ends and a command begins.
+  It names the flag instead, also when only one image name came before it.
+- What comes after the images may hold a secret, such as the value of a late `-e`.
+  So only the names of flags that momus has are printed. An unknown one after the
+  images is not repeated: `-pSECRET` would show the secret.
+- The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
+  it is a password, and no pattern can tell that from an image name.
+- An unknown flag before the images is still printed, up to its `=`, so `-pSECRET`
+  is shown there. That message comes from Go's `flag` package.
+
 ## Running the two images
 
 - Both images run at the same time and with the same options.
@@ -25,6 +38,21 @@ code cannot show.
   `ENTRYPOINT` can break under it, and the report should show that.
 - An empty `-command` counts as not given, like the other command flags. Docker
   cannot clear a `CMD` this way: it uses the image's own when it gets none.
+- `-hostname` goes to every container of the two images, also the one on the old
+  data. An image that stores its data under its host name finds it only then.
+- There is no fixed host name by default. Docker gives each new container another one,
+  so people who set none lose such data when they recreate the container. A default
+  would hide that. The skips of `recreate` and `old data` name the flag instead, as
+  long as it was not given.
+- Docker judges the host name, as it does for capabilities. An empty one counts as
+  not given. From 29.7.0 on, Docker refuses one that is too long when the container is
+  created, so momus stops with Docker's message and blames no image. Before that the
+  container fails to start, tried with 29.6.2, and momus says that the old image does
+  not pass. The exit code is 2 either way.
+- The accepted limit of that: Docker accepts names that a service may not, such as
+  `mq 1` for RabbitMQ, and with `-ready` momus then says that the old image does not
+  pass, with exit code 2 and the name only in the log. Without `-ready`, a service that
+  fails late counts as started.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
@@ -65,12 +93,52 @@ code cannot show.
   or staying up for the `-settle` time when there is nothing to ask.
 - It takes two passes in a row. Some images start a temporary server first, set
   it up, and then restart.
+- Staying up is only a guess: the image may still be setting up. It is decided for
+  each image on its own, because one can have a `HEALTHCHECK` and the other not.
+- After such a guess, an old image without an open port, or one that is killed when
+  it stops, proves nothing. There is nothing to compare with, so `ports` or
+  `shutdown` is skipped and asks for `-ready`, whatever the new image did. The two
+  checks used to say that neither image has a port, or that both ignore the stop
+  signal, and a port that closed was missed.
+- When only the new image lacks the port or is killed, that stays a break. The old
+  image did it in the same time, and a skip would hide a real fault. After a guess
+  the report adds that the new image may not have finished starting.
+- A longer `-settle` only moves the problem, because the time an image needs depends
+  on how busy the machine is.
+- The accepted limits of that: a new image that is only slower can still give a false
+  break. An old image that had opened only some of its ports when momus looked can
+  still hide that another one closed. An image that is stopped while it is setting up
+  may stop on its own then, but not once it runs. An old image that really has no port
+  needs `-ready` or a `HEALTHCHECK` for a result.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
   nothing about the image, old or new: the image may well have started. Without
   readiness no other check means anything, and a report full of skips would end
   in exit code 0.
+- When a container exits while a command starts in it, Docker can answer with `no such
+  file or directory`, because the process it wanted to join is gone. That reads like
+  a missing command. So before momus says that a command is missing, it looks whether
+  the container still runs. An exit is then reported as one, with the log.
+- One look is not enough. After an exit Docker said for up to 1.4 seconds that the
+  container still runs, measured in 113 containers on a busy machine. momus looks for
+  2 seconds.
+- It looks that long only after `no such file or directory`. The other answer for a
+  missing command, `executable file not found`, comes from a search inside the
+  container, so an exit does not cause it. Docker gave it for a command that exists
+  only when a missing one ran in the container at the same time, which momus never
+  does. A command given by its name is therefore reported as missing at once, also
+  when the image exits soon after.
+- The accepted limits of that: a missing command given as a path gets the same answer
+  as an exit, so momus waits. This includes `/bin/sh`, which runs `-health`. If the
+  image exits within those 2 seconds, a missing `-ready` command is reported as an
+  exit. If only the new image lacks the `-write`, `-read` or `-health` command, momus
+  looks 2 seconds longer at it than at the old one. When both images exit at about
+  that time, only the new one is blamed.
+- Docker has other answers for an exit, such as `procReady not received`, `error
+  executing setns process`, or an exit code without any text. After those momus looks
+  only once, as after any answer. So when Docker reports the exit late, `-write`,
+  `-read` or `-health` can count as a command that failed, and the exit is not named.
 - An image can still exit after it became ready, while momus runs its commands.
   Docker then answers with an error that does not say why. So momus looks at the
   container after the commands, and an exit counts as a failed start, restart or
@@ -87,9 +155,45 @@ code cannot show.
 
 - `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
   Images without a shell can then run them. Quotes and backslashes work.
+- A shell operator that is a word of its own, neither quoted nor escaped, is refused
+  before anything is created. Without a shell it would be one more argument. Some
+  programs then print an error and still exit with code 0, so nothing is stored, both
+  images show the same nothing, and the data checks pass.
+- momus does not run such a command through `/bin/sh` itself, because that would
+  break images that have no shell. The message names the flag and the operator but
+  not the rest of the command, which may hold a secret.
+- Only `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`, `>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and
+  `>&2` count, and only as a whole word. The accepted limit: `a&&b`, `a;` and
+  `2>/dev/null` are still passed on, because such a word can also be meant, as the `&`
+  in a URL.
+- A line end separates arguments like a space, also the one of Windows. So a command
+  of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
+
+## Required checks
+
+- Exit code 0 also covers skipped checks. A job can then stay green while it checks
+  less than before, for example when the new image no longer has the `-read` command.
+- `-require` takes names. A `-strict` that refuses every skip would fail most runs:
+  `health command` is skipped without `-health`, and `user` can never run on some
+  Docker hosts. Who wants that anyway writes `all`.
+- A required check that did not run gives exit code 2, because nothing is known about
+  it. A break still gives 1: it is certain, and a new image that does not start skips
+  most checks.
+- Two notes say something although the check itself did not run: only the old image has
+  a `HEALTHCHECK` and there is no `-health`, or the old image wrote nothing to the
+  volumes and the new one wrote elsewhere. They are marked as `Unchecked`, and
+  `-require` counts them like a skip. The report and its JSON do not show the mark,
+  because without the flag nothing should change.
+- An empty name is refused, not ignored. Otherwise an unset variable in a CI job
+  would turn the flag off without a word. The error does not repeat an unknown name,
+  because what was typed there by mistake may be a secret.
+- The names of a repeated `-require` add up, as for the other repeatable flags. The
+  last one alone would drop a requirement silently.
+- The JSON report has the status of every check, so it stays as it is. The line
+  about required checks goes to standard error.
 
 ## Where data goes
 
@@ -116,6 +220,8 @@ code cannot show.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
+- It gets no `-hostname`. Docker refuses a host name for a container in the network of
+  another one.
 - The program runs as nobody, without capabilities, and gets no mounts.
 - It is about 270 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
@@ -192,10 +298,18 @@ code cannot show.
   answer. A warning after a longer list is not seen, by the note or by the flag. One
   that was cut off only on the old image looks new. A `-read` that prints less avoids
   both.
+- What the new image prints on its own data does not count as known. So a warning that
+  has nothing to do with the old data, such as a notice that an option will be removed,
+  is a break with the flag too.
+- The new image runs `-read` once on the old data. A warning that only appears from the
+  second read on is not seen.
 - `-fail-on-warning` without `-read` is refused. It could never find anything, and a CI
   job would look stricter than it is.
 - If the old image prints nothing either, the exit code of `-read` is all there is
-  to compare.
+  to compare. `recreate` and `old data` then say so and keep their status: a command
+  such as `test -f` prints nothing and is a good check, but a `-write` that stored
+  nothing looks the same. They do not say it when the new image printed something,
+  because that was compared, nor when they found a break, which has its own reason.
 - Two versions often list the same things in another order. So the lines are
   compared without their order, but a line that comes twice must come twice. The
   same lines in another order are a note that says so, in `recreate` and in
@@ -241,6 +355,20 @@ code cannot show.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole.
 
+## PowerShell check
+
+- `scripts/analyze.ps1` runs the rules of PSScriptAnalyzer one at a time. Version 1.25.0
+  runs all rules for a file in parallel, and they share objects of PowerShell that only
+  one thread may use.
+- The usual result was a crash of `PSUseCorrectCasing` with "Object reference not set to
+  an instance of an object" ([PSScriptAnalyzer #1708](https://github.com/PowerShell/PSScriptAnalyzer/issues/1708)).
+  Rarely a finding was missing or made up, and trying again cannot repair that.
+- The crash was reproduced on Linux with the versions of the runner. The logs of CI
+  have no stack trace, so that it is the same crash there is likely, not proven.
+- A rule that still crashes gets three tries. A finding is never tried again, and a rule
+  without a result fails the job. The script prints the stack trace.
+- The exit code is 1 and not the number of findings, because 256 of them would be 0.
+
 ## Docker API
 
 - The client covers only the calls momus needs, over a unix socket or, on
@@ -262,10 +390,25 @@ code cannot show.
   the pipe or sends an empty message, and Go reads both as the end.
 - The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
   it, and `net/http` would then take its own deadline for a client that is gone.
+- That server waits for a client on an event of its own, whose low bit keeps the
+  result off Go's completion port. Without the event, the wait ends only when Go
+  takes the result off that port, which an idle Go program may not do for a while.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
   arrived is still the best message there is.
+
+## Release build
+
+- CI builds a snapshot of the release, because `release.yml` runs only after a tag
+  is pushed. It is a whole release without publishing, not only the builds: a file
+  that is missing from an archive stops a release too.
+- `goreleaser check` runs as well, because it fails on a deprecated option. A release
+  only warns about it. The option stops working in a later version, and it can only
+  appear when a pull request changes the configuration or the version. Other
+  warnings do not fail the job: a snapshot always warns that it does not publish.
+- The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
+  there, so CI cannot test another version than the one that releases.
 
 ## End-to-end tests
 
@@ -282,11 +425,19 @@ code cannot show.
   last one. Their tests store a value of three lines.
 - `alarmed` prints the warning of `warns` and one more. With `RECOVER`, `-read` warns
   only when the image started after the value was stored, as after a restart.
+- `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
+  test hardly depends on the speed of the machine. Without `-ready` that time is an
+  hour, so the image never gets there. With `-ready` it is twice the settle time, and
+  the command connects to the port, so momus waits as long as it takes. One case does
+  depend on it: when only the new image is slow and there is no `-ready`, the old image
+  must open its port within the settle time. It does nothing slow before that.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `hostname` stores its data in a folder named after its host name. `base` does not, so
+  it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
@@ -302,6 +453,17 @@ code cannot show.
 - The images are removed by name and with `--force`, which accepts names that
   do not exist. So it also works when a build failed halfway.
 
+## CI
+
+- `commits` has its own workflow, because only that job reads the title of a pull
+  request. An edited title or description then starts nothing else.
+- A new `ci` run for a pull request cancels the older one. A push to `master` has no
+  pull request number, so its group is its own run ID and nothing cancels it.
+- macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
+  the matrix, so a skipped matrix job would not report the name that the ruleset
+  requires. A skipped plain job reports its name, and counts as passed.
+- macOS is skipped on pull requests only while the repository is private.
+
 ## Comment check
 
 - `tools/nocomments` uses `go/parser` for Go. The other file types have small
@@ -310,3 +472,18 @@ code cannot show.
   refuses every `#` outside quotes there. Put such a word in quotes.
 - A `#` in a YAML block scalar is text for YAML, so the check accepts it. This
   includes shell comments in the `run: |` steps of a workflow. Review those.
+
+## Daily vulnerability scan
+
+- `vulnerabilities.yml` runs the `govulncheck` command of `ci.yml` once a day, so a
+  new finding shows up without a pull request. It cannot be a job of `ci.yml`: a
+  schedule there would start every other job too.
+- Its job is not called `govulncheck`, because the ruleset requires a check with
+  that name.
+- The version of `govulncheck` is in both files. Change it in both.
+- A finding makes the run fail. GitHub then tells the user who last changed the
+  `cron` line, or who last enabled the workflow again, if that user has
+  notifications for Actions turned on. Nobody else is told.
+- In a public repository, GitHub turns the schedule off after 60 days without
+  activity. The scan then stops without a failed run. Enable the workflow again on
+  the Actions tab.
