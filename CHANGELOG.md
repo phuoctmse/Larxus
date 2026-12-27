@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.
+- An image that exits while momus runs a command in it is reported as exited, with its
+  log. It could be taken for an image without that command: with `-ready` the run
+  stopped with exit code 2, and with `-read` `old data` could be skipped.
 - When the old image has no `VOLUME`, momus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
 - The report shows up to 25 log lines of a container that exits, not 6, and says

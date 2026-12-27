@@ -3,6 +3,7 @@ package compare
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 const (
 	readyPollInterval      = 300 * time.Millisecond
+	exitNoticeTime         = 2 * time.Second
 	consecutivePassesReady = 2
 	shownLogLines          = 25
 	exitKilled             = 137
@@ -124,7 +126,7 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 		err = r.readPorts(ctx, id, side, facts)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
 	if err != nil {
 		return err
 	}
@@ -169,7 +171,7 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		facts.WriteAgain, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain)
 	if err != nil {
 		return err
 	}
@@ -181,8 +183,15 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 	return r.docker.Stop(ctx, id, r.options.StopGrace)
 }
 
-func (r *runner) inspectAfter(ctx context.Context, id string, probeErr error) (engine.Container, error) {
-	container, err := r.docker.Inspect(ctx, id)
+func (r *runner) inspectAfter(
+	ctx context.Context, id string, probeErr error, probes ...Probe,
+) (engine.Container, error) {
+	look := r.docker.Inspect
+	if slices.ContainsFunc(probes, func(probe Probe) bool { return probe.CommandMissing }) {
+		look = r.inspectUntilExit
+	}
+
+	container, err := look(ctx, id)
 	if probeErr != nil && (err != nil || container.State.Running) {
 		return container, probeErr
 	}
@@ -190,9 +199,27 @@ func (r *runner) inspectAfter(ctx context.Context, id string, probeErr error) (e
 	return container, err
 }
 
+func (r *runner) inspectUntilExit(ctx context.Context, id string) (engine.Container, error) {
+	started := time.Now()
+
+	for {
+		container, err := r.docker.Inspect(ctx, id)
+		if err != nil || !container.State.Running || time.Since(started) > exitNoticeTime {
+			return container, err
+		}
+
+		if err = pause(ctx, readyPollInterval); err != nil {
+			return container, err
+		}
+	}
+}
+
+func (r *runner) exited(ctx context.Context, id string, state engine.ContainerState) string {
+	return fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))
+}
+
 func (r *runner) exitedAfterReady(ctx context.Context, container engine.Container) string {
-	return fmt.Sprintf("became ready, then exited with code %d%s",
-		container.State.ExitCode, r.logTail(ctx, container.ID))
+	return "became ready, then " + r.exited(ctx, container.ID, container.State)
 }
 
 func (r *runner) create(ctx context.Context, name, image string, volumes map[string]string) (string, error) {
@@ -292,9 +319,9 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 
 	switch {
 	case !state.Running:
-		return readiness{failure: fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))}, nil
+		return readiness{failure: r.exited(ctx, id, state)}, nil
 	case len(r.options.Ready) > 0:
-		return r.askReadyCommand(ctx, id, container.Config.Image)
+		return r.askReadyCommand(ctx, id)
 	case state.Health != nil:
 		return readiness{
 			ready:  state.Health.Status == "healthy",
@@ -305,7 +332,7 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	}
 }
 
-func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readiness, error) {
+func (r *runner) askReadyCommand(ctx context.Context, id string) (readiness, error) {
 	result, err := r.docker.Exec(ctx, id, r.options.Ready)
 
 	switch {
@@ -314,10 +341,23 @@ func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readine
 	case err != nil:
 		return readiness{detail: firstLine(err.Error())}, nil
 	case result.CommandMissing:
-		return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
-			image, firstLine(result.Output))
+		return r.explainMissing(ctx, id, result.Output)
 	default:
 		return readiness{ready: result.Code == 0, detail: firstLine(result.Output)}, nil
+	}
+}
+
+func (r *runner) explainMissing(ctx context.Context, id, output string) (readiness, error) {
+	container, err := r.inspectUntilExit(ctx, id)
+
+	switch {
+	case err != nil:
+		return readiness{}, err
+	case !container.State.Running:
+		return readiness{failure: r.exited(ctx, id, container.State)}, nil
+	default:
+		return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
+			container.Config.Image, firstLine(output))
 	}
 }
 

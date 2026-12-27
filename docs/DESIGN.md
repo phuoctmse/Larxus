@@ -71,6 +71,13 @@ code cannot show.
   nothing about the image, old or new: the image may well have started. Without
   readiness no other check means anything, and a report full of skips would end
   in exit code 0.
+- When a container exits while a command starts in it, Docker can answer with `no such
+  file or directory`, because the process it wanted to join is gone. That reads like
+  a missing command. So before momus says that a command is missing, it looks whether
+  the container still runs. An exit is then reported as one, with the log.
+- One look is not enough. After such an answer Docker said for up to 0.6 seconds that
+  the container still runs, measured on a busy machine. momus looks for 2 seconds. Only
+  a run with a command that is really missing has to wait that long.
 - An image can still exit after it became ready, while momus runs its commands.
   Docker then answers with an error that does not say why. So momus looks at the
   container after the commands, and an exit counts as a failed start, restart or
