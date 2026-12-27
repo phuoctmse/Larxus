@@ -76,6 +76,12 @@ func (f Facts) keepsData() bool {
 	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }
 
+func (f Facts) hadNothingToRead(newRead Probe) bool {
+	printedNothing := f.Read.Stdout == "" && newRead.Stdout == ""
+
+	return !f.Write.Ran && printedNothing && f.keepsData() && newRead.showsSameLinesAs(f.Read)
+}
+
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
 	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 

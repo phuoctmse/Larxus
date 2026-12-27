@@ -104,6 +104,35 @@ func TestANoteWithoutTheCheckItselfIsUnchecked(t *testing.T) {
 	}
 }
 
+func TestDataChecksWithoutWriteAndWithoutAnAnswerAreUnchecked(t *testing.T) {
+	t.Parallel()
+
+	both := []string{checkRecreate, checkOldData}
+
+	for _, test := range []struct {
+		name   string
+		read   Probe
+		killed bool
+		want   []string
+	}{
+		{"nothing printed", answered(""), false, both},
+		{"only the same warning", onlyWarned("insecure"), false, both},
+		{"nothing printed, and killed on the old data", answered(""), true, both},
+		{"data printed", answered("42"), false, nil},
+	} {
+		seen := healthy()
+		seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+		seen.oldFacts.Read, seen.oldFacts.ReadAgain = test.read, test.read
+		seen.newFacts.Read, seen.newFacts.ReadAgain = test.read, test.read
+		seen.result.read, seen.result.ending.Killed = test.read, test.killed
+
+		report := Report{Checks: seen.judge()}
+		if got := report.Unchecked(CheckNames()); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %q, want %q: %+v", test.name, got, test.want, report.Checks)
+		}
+	}
+}
+
 func TestUncheckedDoesNotShowInTheJSON(t *testing.T) {
 	t.Parallel()
 

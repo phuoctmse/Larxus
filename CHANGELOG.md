@@ -24,8 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `|` with exit code 2, unless it is quoted or escaped. They run without a shell, so
   it was passed on as an argument, and the data checks could be ok although nothing
   was stored.
-- `recreate` and `old data` say when `-read` printed nothing, so that only its exit
-  code was compared.
+- With `-write`, `recreate` and `old data` say when `-read` printed nothing, so that
+  only its exit code was compared.
 - A flag after the image names, or another wrong number of arguments, is named in
   one line that points to `momus -h`. The whole usage text was printed before.
 
@@ -54,6 +54,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
+  no `-write` and `-read` prints nothing on standard output on both images. They were
+  ok before, although no data was checked. `old data` still says when the new image was
+  killed on the old data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
