@@ -303,6 +303,35 @@ func TestNamesTheVolumeThatTheOldImageUses(t *testing.T) {
 	}
 }
 
+func TestReadingNothingWithoutWriteIsNotChecked(t *testing.T) {
+	readsNothing := []string{app, "ok"}
+
+	for _, image := range []string{"base", "rebuilt"} {
+		options := compareOptions("base", image)
+		options.Write, options.Read = nil, readsNothing
+
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, check := range report.Checks {
+			want := compare.OK
+			if check.Name == recreate || check.Name == oldData {
+				want = compare.Skip
+			}
+
+			if check.Status != want {
+				t.Errorf("%s: got %+v, want %s", image, check, want)
+			}
+		}
+	}
+
+	options := compareOptions("shared", "reader")
+	options.Health, options.Write, options.Read = nil, nil, readsNothing
+	checkBreaks(t, options, []string{oldData}, "/data (uid 1000, mode 0755)")
+}
+
 func TestWarningWhileReadingIsOnlyANote(t *testing.T) {
 	report, err := runMomus(t, compareOptions("base", "warns"))
 	if err != nil {

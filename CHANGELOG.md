@@ -28,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
+  no `-write` and `-read` prints nothing on both images. They were ok before, although
+  no data was checked.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`

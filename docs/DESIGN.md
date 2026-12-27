@@ -168,6 +168,14 @@ code cannot show.
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- Without `-write`, two empty answers prove nothing: there may never have been data to
+  lose. `recreate` and `old data` are then skipped. This comes after every break, so a
+  new image that fails, or cannot start on or write to the old data, is still found.
+  When `-read` prints something, the image made the data itself, and it is judged as
+  usual. An answer on standard error alone counts as something, also when it is only a
+  warning about the command. With `-write`, two empty answers are not skipped.
+- The accepted limit of that: a `-read` that answers only with its exit code, such as
+  `test -f`, is skipped without `-write`, also when the image made that file itself.
 - Only standard output is compared. A new image often reads the data and warns
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error

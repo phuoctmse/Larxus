@@ -531,6 +531,95 @@ func TestJudgeKeptDataInAnotherOrder(t *testing.T) {
 	}))
 }
 
+func withoutWriteCommand(cases []judgeCase) []judgeCase {
+	for i, test := range cases {
+		cases[i].change = func(seen *situation) {
+			seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+
+			test.change(seen)
+		}
+	}
+
+	return cases
+}
+
+func TestJudgeKeptDataWithoutAWriteCommand(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkRecreate, withoutWriteCommand(whenAllRead("", []judgeCase{
+		{
+			"both print nothing", func(*situation) {}, Skip,
+			"both start again, but -read printed nothing on both images; add -write",
+		},
+		{"both print the same", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("42"), answered("42")
+		}, OK, "data survives in both"},
+		{"both answer on standard error", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+		}, OK, "data survives in both"},
+		{"only the old image prints something", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
+		}, Break, "the -read command prints no data on the new image (no output), but 42 on the old one"},
+		{"only the new image prints something", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("42"), answered("42")
+		}, Note, "prints no output on the old image and 42 on the new one"},
+		{"only the new image prints something, then loses it", func(seen *situation) {
+			seen.newFacts.Read = answered("42")
+		}, Break, "DATA LOST"},
+		{"the read command fails without a word", func(seen *situation) {
+			seen.newFacts.Read = failed("")
+		}, Break, "the -read command fails on the new image"},
+		{"the read command fails once the container is recreated", func(seen *situation) {
+			seen.newFacts.ReadAgain = failed("")
+		}, Break, "DATA LOST"},
+		{"the new image does not restart", func(seen *situation) {
+			seen.newFacts.Restarted, seen.newFacts.RestartError = false, "exited with code 3"
+		}, Break, "after recreating the container, the new image exited with code 3"},
+	})))
+}
+
+func TestJudgeOldDataWithoutAWriteCommand(t *testing.T) {
+	t.Parallel()
+
+	const notChecked = "the new image starts on the old data, but -read printed nothing on both images; add -write"
+
+	expectCases(t, checkOldData, withoutWriteCommand(whenAllRead("", []judgeCase{
+		{"both print nothing", func(*situation) {}, Skip, notChecked},
+		{"both print nothing, and the new image is killed when it stops", func(seen *situation) {
+			seen.result.ending = Ending{Killed: true}
+		}, Skip, notChecked},
+		{"both print nothing, and the new image starts only on the old data", func(seen *situation) {
+			seen.newFacts = Facts{StartError: "exited with code 1"}
+		}, Skip, notChecked},
+		{"both print the same", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
+			seen.result.read = answered("42")
+		}, OK, "the new image reads data written by the old one"},
+		{"both answer on standard error", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+			seen.result.read = onlyWarned("42")
+		}, OK, "the new image reads data written by the old one"},
+		{"only the old image prints something", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("42"), answered("42")
+		}, Break, "does not see data written by the old one (no output)"},
+		{"only the new image prints something", func(seen *situation) {
+			seen.result.read = answered("42")
+		}, Break, "the -read command prints 42 on the new image, but nothing on the old one"},
+		{"the read command fails without a word", func(seen *situation) {
+			seen.result.read = failed("")
+		}, Break, "does not see data written by the old one (no output)"},
+		{"the new image does not start on it", func(seen *situation) {
+			seen.result = upgrade{ran: true, startError: "exited with code 1"}
+		}, Break, "on data written by the old image, the new image exited with code 1"},
+		{"the data is not writable", func(seen *situation) {
+			seen.newFacts.Files = map[string]engine.File{"/data/value": fileOf(999, 0o600, readyAt)}
+			seen.result.files = map[string]engine.File{"/data/value": fileOf(0, 0o600, 1)}
+		}, Break, "cannot write to /data/value"},
+	})))
+}
+
 func TestJudgeHealth(t *testing.T) {
 	t.Parallel()
 

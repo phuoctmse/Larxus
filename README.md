@@ -122,6 +122,9 @@ code 2.
 The new image runs `-write` up to three times: once from empty, once after its
 container is recreated, and once on the old image's data.
 
+Without `-write`, `-read` can only show data that the images make themselves. When it
+prints nothing on both, `recreate` and `old data` are skipped.
+
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
 

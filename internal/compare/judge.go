@@ -158,6 +158,9 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 		return checkf(checkRecreate, Break,
 			"the -read command prints no data on the new image (%s), but %s on the old one",
 			said(newFacts.Read), said(oldFacts.Read))
+	case oldFacts.hadNothingToRead(newFacts.Read):
+		return checkf(checkRecreate, Skip,
+			"both start again, but -read printed nothing on both images; add -write")
 	default:
 		return compareKeptData(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
 	}
@@ -236,6 +239,9 @@ func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
 	case !result.read.OK:
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))
+	case oldFacts.hadNothingToRead(result.read):
+		return checkf(checkOldData, Skip,
+			"the new image starts on the old data, but -read printed nothing on both images; add -write")
 	case !result.read.showsSameLinesAs(oldFacts.Read):
 		return judgeOtherLines(oldFacts.Read, result.read)
 	default:
