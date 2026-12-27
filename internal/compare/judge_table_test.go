@@ -699,46 +699,72 @@ func TestFailOnWarningLooksForAWarningThatTheOldImageNeverPrinted(t *testing.T) 
 	}
 }
 
-func TestFailOnWarningChangesNothingWhenReadPrintsNoAnswer(t *testing.T) {
-	t.Parallel()
+type flagCase struct {
+	name                           string
+	oldRead, oldReadAgain, newRead Probe
+	byDefault, withFlag            Check
+}
 
-	const reads = "the new image reads data written by the old one"
+func flagCasesWithoutAnAnswer() []flagCase {
+	const (
+		reads    = "the new image reads data written by the old one"
+		onData   = "on data written by the old image, "
+		noOutput = onData + "-read prints nothing on standard output"
+		onlyNew  = onData + "the -read command prints index damaged on the new image, but nothing on the old one"
+		more     = noOutput + "; on standard error it also prints: index damaged"
+		gone     = "; this line of the old answer is missing: gone"
+	)
 
-	for _, test := range []struct {
-		name                           string
-		oldRead, oldReadAgain, newRead Probe
-		want                           Status
-		detail                         string
-	}{
+	return []flagCase{
 		{
 			"nothing at all", answered(""), answered(""), answered(""),
-			OK, reads + "; -read printed nothing, so only its exit code was compared",
+			Check{Status: OK, Detail: reads + "; -read printed nothing, so only its exit code was compared"},
+			Check{Status: OK, Detail: reads + "; -read printed nothing, so only its exit code was compared"},
 		},
 		{
 			"only the new image warns", answered(""), answered(""), onlyWarned("index damaged"),
-			Break, "on data written by the old image, the -read command prints index damaged on the new image, " +
-				"but nothing on the old one",
+			Check{Status: Note, Detail: onlyNew},
+			Check{Status: Break, Detail: onlyNew},
 		},
 		{
 			"the new image warns more", onlyWarned("one"), onlyWarned("one"), onlyWarned("one\nindex damaged"),
-			Break, "the new image prints all data written by the old image, " +
-				"but also more than the old one did: index damaged",
+			Check{Status: Note, Detail: more},
+			Check{Status: Break, Detail: more},
+		},
+		{
+			"a new warning replaces one", onlyWarned("one\ngone"), onlyWarned("one\ngone"),
+			onlyWarned("one\nindex damaged"),
+			Check{Status: Note, Detail: noOutput + " and one on standard error" + gone},
+			Check{Status: Break, Detail: noOutput + " and index damaged on standard error" + gone},
+		},
+		{
+			"a warning is gone", onlyWarned("one\ngone"), onlyWarned("one\ngone"), onlyWarned("one"),
+			Check{Status: Note, Detail: noOutput + " and one on standard error" + gone},
+			Check{Status: Note, Detail: noOutput + " and one on standard error" + gone},
 		},
 		{
 			"the old image warns only after a restart",
 			answered(""), onlyWarned("recovered"), onlyWarned("index damaged"),
-			Skip, "the old image does not read the same from its own data either; " +
-				"if it stores data under its host name, set one with -hostname",
+			Check{Status: Skip, Detail: "the old image does not read the same from its own data either; " +
+				"if it stores data under its host name, set one with -hostname"},
+			Check{Status: Skip, Detail: "the old image does not read the same from its own data either; " +
+				"if it stores data under its host name, set one with -hostname"},
 		},
-	} {
-		for _, failOnWarning := range []bool{false, true} {
+	}
+}
+
+func TestFailOnWarningWhenReadPrintsNoAnswer(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range flagCasesWithoutAnAnswer() {
+		for failOnWarning, want := range map[bool]Check{false: test.byDefault, true: test.withFlag} {
 			seen := healthy()
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = test.oldRead, test.oldReadAgain
 			seen.result.read = test.newRead
 			seen.options.FailOnWarning = failOnWarning
+			want.Name = checkOldData
 
-			got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
-			if want := (Check{Name: checkOldData, Status: test.want, Detail: test.detail}); got != want {
+			if got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options); got != want {
 				t.Errorf("%s, FailOnWarning %t: got %+v, want %+v", test.name, failOnWarning, got, want)
 			}
 		}
@@ -798,26 +824,34 @@ func TestJudgeOldDataWithOtherLines(t *testing.T) {
 	}))
 }
 
-func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
-	t.Parallel()
+type stderrCase struct {
+	name             string
+	oldRead, newRead Probe
+	kept, oldData    Check
+	keptNoWrite      Check
+	oldDataNoWrite   Check
+	newLine          bool
+}
 
+type stderrRun struct {
+	write, killed, failOnWarning bool
+}
+
+func stderrCases() []stderrCase {
 	const (
 		onData   = "on data written by the old image, "
 		noOutput = onData + "-read prints nothing on standard output"
 		notRead  = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
 		notKept  = "both start again, but -read printed nothing on standard output; add -write"
-		kill     = "; it did not stop on that data and was killed after 10s; on its own data it stops in 0.5s"
 	)
 
 	silent := answered("")
+	keptGone := Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
+		"but w1 on the old one"}
+	dataGone := Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
+		"(no output); this line of the old answer is missing: w1"}
 
-	for _, test := range []struct {
-		name             string
-		oldRead, newRead Probe
-		kept, oldData    Check
-		keptNoWrite      Check
-		oldDataNoWrite   Check
-	}{
+	return []stderrCase{
 		{
 			"only the new image warns", silent, onlyWarned("deprecated\nHINT"),
 			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
@@ -826,6 +860,7 @@ func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
 				"but nothing on the old one"},
 			Check{Status: Skip, Detail: notKept},
 			Check{Status: Skip, Detail: notRead},
+			true,
 		},
 		{
 			"each prints another warning", onlyWarned("w1"), onlyWarned("w2"),
@@ -835,9 +870,10 @@ func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
 				"this line of the old answer is missing: w1"},
 			Check{Status: Skip, Detail: notKept},
 			Check{Status: Skip, Detail: notRead + "; this line of the old answer is missing: w1"},
+			true,
 		},
 		{
-			"a line comes less often", onlyWarned("w1\nw1"), onlyWarned("w1"),
+			"a line comes less often", onlyWarned(strings.Repeat("w1\n", 2)), onlyWarned("w1"),
 			Check{Status: Note, Detail: "each keeps what it shows, but the -read command prints " +
 				"w1 on the old image and w1 on the new one"},
 			Check{Status: Note, Detail: noOutput + " and w1 on standard error; " +
@@ -845,6 +881,7 @@ func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
 			Check{Status: Skip, Detail: notKept},
 			Check{Status: Skip, Detail: notRead +
 				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
+			false,
 		},
 		{
 			"the new image prints one line more", onlyWarned("w1"), onlyWarned("w1\nw2"),
@@ -853,54 +890,77 @@ func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
 			Check{Status: Note, Detail: noOutput + "; on standard error it also prints: w2"},
 			Check{Status: Skip, Detail: notKept},
 			Check{Status: Skip, Detail: notRead},
+			true,
 		},
-		{
-			"the whole answer is gone", onlyWarned("w1"), silent,
-			Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
-				"but w1 on the old one"},
-			Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
-				"(no output); this line of the old answer is missing: w1"},
-			Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
-				"but w1 on the old one"},
-			Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
-				"(no output); this line of the old answer is missing: w1"},
-		},
-	} {
+		{"the whole answer is gone", onlyWarned("w1"), silent, keptGone, dataGone, keptGone, dataGone, false},
+	}
+}
+
+func (test stderrCase) judge(run stderrRun) []Check {
+	seen := healthy()
+	seen.options.FailOnWarning = run.failOnWarning
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = test.oldRead, test.oldRead
+	seen.newFacts.Read, seen.newFacts.ReadAgain = test.newRead, test.newRead
+	seen.result.read, seen.result.ending.Killed = test.newRead, run.killed
+
+	if !run.write {
+		seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+	}
+
+	return seen.judge()
+}
+
+func (test stderrCase) wanted(run stderrRun) []Check {
+	const kill = "; it did not stop on that data and was killed after 10s; on its own data it stops in 0.5s"
+
+	kept, oldData := test.kept, test.oldData
+	if !run.write {
+		kept, oldData = test.keptNoWrite, test.oldDataNoWrite
+	}
+
+	if run.killed && oldData.Status != Break {
+		oldData.Detail += kill
+	}
+
+	if run.failOnWarning && test.newLine && oldData.Status == Note {
+		oldData.Status = Break
+	}
+
+	kept.Name, oldData.Name = checkRecreate, checkOldData
+
+	return []Check{kept, oldData}
+}
+
+func (test stderrCase) expect(t *testing.T, run stderrRun) {
+	t.Helper()
+
+	report := Report{Checks: test.judge(run)}
+
+	var unchecked []string
+
+	for _, want := range test.wanted(run) {
+		if !slices.Contains(report.Checks, want) {
+			t.Errorf("%s, %+v: want %+v in %+v", test.name, run, want, report.Checks)
+		}
+
+		if want.Status == Skip {
+			unchecked = append(unchecked, want.Name)
+		}
+	}
+
+	if got := report.Unchecked([]string{checkRecreate, checkOldData}); !slices.Equal(got, unchecked) {
+		t.Errorf("%s, %+v: -require finds %q, want %q", test.name, run, got, unchecked)
+	}
+}
+
+func TestJudgeAnswersOnStandardErrorAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range stderrCases() {
 		for _, write := range []bool{true, false} {
 			for _, killed := range []bool{false, true} {
-				seen := healthy()
-				seen.oldFacts.Read, seen.oldFacts.ReadAgain = test.oldRead, test.oldRead
-				seen.newFacts.Read, seen.newFacts.ReadAgain = test.newRead, test.newRead
-				seen.result.read, seen.result.ending.Killed = test.newRead, killed
-
-				kept, oldData := test.kept, test.oldData
-				if !write {
-					seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
-					kept, oldData = test.keptNoWrite, test.oldDataNoWrite
-				}
-
-				if killed && oldData.Status != Break {
-					oldData.Detail += kill
-				}
-
-				kept.Name, oldData.Name = checkRecreate, checkOldData
-				report := Report{Checks: seen.judge()}
-
-				var unchecked []string
-
-				for _, want := range []Check{kept, oldData} {
-					if !slices.Contains(report.Checks, want) {
-						t.Errorf("%s, -write %t, killed %t: want %+v in %+v", test.name, write, killed, want, report.Checks)
-					}
-
-					if want.Status == Skip {
-						unchecked = append(unchecked, want.Name)
-					}
-				}
-
-				if got := report.Unchecked([]string{checkRecreate, checkOldData}); !slices.Equal(got, unchecked) {
-					t.Errorf("%s, -write %t: -require finds %q, want %q", test.name, write, got, unchecked)
-				}
+				test.expect(t, stderrRun{write: write, killed: killed})
+				test.expect(t, stderrRun{write: write, killed: killed, failOnWarning: true})
 			}
 		}
 	}

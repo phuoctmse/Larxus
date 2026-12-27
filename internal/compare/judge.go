@@ -22,6 +22,8 @@ const maxListedPlaces = 4
 
 const maybeNotStarted = ", but it may not have finished starting; add -ready to be sure"
 
+const notReadBack = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
+
 const (
 	kilobyte = 1 << 10
 	megabyte = 1 << 20
@@ -272,11 +274,12 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warnin
 	case !result.read.OK:
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))
+	case !result.read.showsSameLinesAs(oldFacts.Read) && result.read.printsOnlyStderr(oldFacts.Read):
+		return judgeOtherStderr(oldFacts, result.read, warning)
 	case !result.read.showsSameLinesAs(oldFacts.Read):
 		return judgeOtherLines(oldFacts.Read, result.read)
 	case oldFacts.hadNothingToRead(result.read):
-		return checkf(checkOldData, Skip,
-			"the new image starts on the old data, but -read printed nothing on standard output; add -write")
+		return checkf(checkOldData, Skip, "%s", notReadBack)
 	default:
 		return judgeSameLines(result.read.rearranged(oldFacts.Read), warning)
 	}
@@ -289,23 +292,39 @@ func judgeOtherLines(oldRead, newRead Probe) Check {
 			"the -read command prints %s on the new image, but nothing on the old one", said(newRead))
 	}
 
-	missing := withoutEach(oldLines, newLines)
-	if len(missing) == 0 {
+	loss := lostLine(oldLines, newLines)
+	if loss == "" {
 		return checkf(checkOldData, Break,
 			"the new image prints all data written by the old image, but also more than the old one did: %s",
 			shown(withoutEach(newLines, oldLines)[0]))
 	}
 
-	line := missing[0]
-	loss := "this line of the old answer is missing: " + shown(line)
-
-	if count := countOf(line, newLines); count > 0 {
-		loss = fmt.Sprintf("it prints this line of the old answer less often, %d instead of %d times: %s",
-			count, countOf(line, oldLines), shown(line))
-	}
-
 	return checkf(checkOldData, Break,
 		"the new image starts but does not see data written by the old one (%s); %s", said(newRead), loss)
+}
+
+func judgeOtherStderr(oldFacts Facts, newRead Probe, warning string) Check {
+	const onData = "on data written by the old image, "
+
+	oldLines, newLines := oldFacts.Read.linesLike(oldFacts.Read), newRead.linesLike(oldFacts.Read)
+	loss := lostLine(oldLines, newLines)
+
+	switch {
+	case oldFacts.hadNothingToRead(newRead) && loss != "":
+		return checkf(checkOldData, Skip, "%s; %s", notReadBack, loss)
+	case oldFacts.hadNothingToRead(newRead):
+		return checkf(checkOldData, Skip, "%s", notReadBack)
+	case len(oldLines) == 0:
+		return checkf(checkOldData, Note,
+			onData+"the -read command prints %s on the new image, but nothing on the old one", said(newRead))
+	case loss == "":
+		return checkf(checkOldData, Note,
+			onData+"-read prints nothing on standard output; on standard error it also prints: %s",
+			cmp.Or(warning, shown(withoutEach(newLines, oldLines)[0])))
+	default:
+		return checkf(checkOldData, Note, onData+"-read prints nothing on standard output and %s on standard error; %s",
+			cmp.Or(warning, said(newRead)), loss)
+	}
 }
 
 func judgeSameLines(change, warning string) Check {

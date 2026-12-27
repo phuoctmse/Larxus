@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -72,11 +73,11 @@ func (p Probe) newWarning(first Probe) string {
 	return firstLine(p.Stderr)
 }
 
-func (f Facts) warningNeverPrinted(read Probe) string {
-	if read.newWarning(f.Read) == "" {
-		return ""
-	}
+func (p Probe) printsOnlyStderr(first Probe) bool {
+	return first.Stdout == "" && p.Stdout == "" && p.Output != ""
+}
 
+func (f Facts) warningNeverPrinted(read Probe) string {
 	known := slices.Concat(trimmedLines(f.Read.Stderr), trimmedLines(f.ReadAgain.Stderr))
 
 	for _, line := range trimmedLines(read.Stderr) {
@@ -105,6 +106,21 @@ func withoutEach(lines, removed []string) []string {
 	}
 
 	return rest
+}
+
+func lostLine(oldLines, newLines []string) string {
+	missing := withoutEach(oldLines, newLines)
+	if len(missing) == 0 {
+		return ""
+	}
+
+	line := missing[0]
+	if count := countOf(line, newLines); count > 0 {
+		return fmt.Sprintf("it prints this line of the old answer less often, %d instead of %d times: %s",
+			count, countOf(line, oldLines), shown(line))
+	}
+
+	return "this line of the old answer is missing: " + shown(line)
 }
 
 func countOf(line string, lines []string) int {

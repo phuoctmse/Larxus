@@ -242,7 +242,7 @@ With `-json` that line goes to standard error. `all` asks for `-health`, `-read`
 volume: a `VOLUME` of an image or `-v`. Give `-write` too. Without it, `recreate`
 and `old data` can still be ok when `-read` prints something on standard output, such as
 data that the image made at startup. When it prints nothing there on both images, they
-are skipped, so `-require` notices, unless the two print different warnings.
+are skipped, so `-require` notices.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, momus only waits until the image stayed up for
@@ -278,11 +278,14 @@ from empty and with the same commands, to see whether it always opens that port.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
 prints nothing on standard output on both, `recreate` and `old data` are skipped, also
-when both print the same warning on standard error.
+when they print warnings on standard error.
 
 When `-read` prints nothing on standard output on both images, what it prints on
-standard error is still compared, with or without `-write`. If that differs, even if
-only in a warning, `old data` can be a break although no data is lost.
+standard error is still compared, because a command may answer there alone. `old data`
+is a break when the old image printed something and the new one prints nothing at all.
+Any other difference is a note with `-write` and a skip without it, and `old data` names
+a line of the old answer that is missing. With `-fail-on-warning` that note is a break
+when the new image printed a line that the old one never printed.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.

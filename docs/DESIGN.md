@@ -329,8 +329,16 @@ code cannot show.
   usual. With `-write`, two empty answers are not skipped.
 - Only standard output counts as something there. Clients such as `mysql` and
   `redis-cli` print a warning about a password on the command line on standard error,
-  also when they find nothing. When the two images differ on standard error, that is
-  still judged as usual, and can be a false break of `old data`.
+  also when they find nothing.
+- When neither image prints on standard output, standard error that differs is no
+  break, because it may well be only a warning. With `-write` it is a note, without it
+  a skip, in `recreate` and `old data` alike. `old data` names a line of the old answer
+  that is missing, so that the loss of an answer is never silent. A new image that
+  prints nothing at all where the old one printed something is still a break: the
+  whole answer is gone.
+- Two accepted limits of that. A real answer that exists only on standard error and
+  changes is only a note. A warning that disappears, so that nothing is printed, is
+  still a break.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,

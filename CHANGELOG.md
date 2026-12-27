@@ -60,6 +60,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no `-write` and `-read` prints nothing on standard output on both images. They were
   ok before, although no data was checked. `old data` still says when the new image was
   killed on the old data.
+- When `-read` prints nothing on standard output on both images, another or a new
+  warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
+  which skips `recreate` too, and `old data` names a line of the old answer that is
+  missing. A new image that prints nothing at all where the old one printed something
+  is still a break, and so is a new line on standard error with `-fail-on-warning`.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
