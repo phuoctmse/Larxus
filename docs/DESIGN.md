@@ -464,6 +464,21 @@ code cannot show.
   requires. A skipped plain job reports its name, and counts as passed.
 - macOS is skipped on pull requests only while the repository is private.
 
+## Releases
+
+- Anyone who may push a tag can put it on any commit. So `release.yml` first checks
+  that the commit is on `master`, then runs the tests itself. An earlier CI run is
+  not trusted: it may have failed, been cancelled or never have run on this commit.
+- Only the last job may write, and it needs all the others. When one of them fails
+  or is skipped, GitHub skips it, and nothing is published.
+- The check needs the whole history. In a shallow checkout git does not know
+  `master`, and then it stops the release too.
+- `actions/checkout` fails when the tag no longer points to the commit that started
+  the run. So a tag that is moved meanwhile cannot release an untested commit.
+- GitHub takes `release.yml` from the tagged commit. A tag on a commit from before
+  this check, or on a branch that changed the file, is not stopped by it. Only a
+  rule for tags in the repository settings can do that.
+
 ## Comment check
 
 - `tools/nocomments` uses `go/parser` for Go. The other file types have small
