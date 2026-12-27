@@ -21,6 +21,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Without `-ready` and without a `HEALTHCHECK`, a `-write`, `-read` or `-health`
+  command that fails on the new image is not checked and asks for `-ready`, not a
+  break. A new image that was only slower to start broke `recreate`, `old data` and
+  `health command`. A real break there can now end with exit code 0, unless
+  `-require` names the check.
+- `old data` is not checked, not a break, when the new image fails on the data of an
+  old image that was killed while it may still have been starting. The same image
+  could be a break against itself.
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.

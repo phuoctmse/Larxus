@@ -40,6 +40,12 @@ func run(ctx context.Context, name string, args []string) error {
 		return runAsShell(ctx, args[1])
 	}
 
+	if os.Getenv("WARMUP") != "" && slices.Contains([]string{"put", "get", "ok"}, args[0]) {
+		if err := checkListening(ctx); err != nil {
+			return err
+		}
+	}
+
 	switch args[0] {
 	case "put":
 		return store(stored, []byte(args[1]))
@@ -171,6 +177,25 @@ func setUpSlowly() error {
 	return err
 }
 
+func warmUp(stop <-chan os.Signal) (bool, error) {
+	delay := os.Getenv("WARMUP")
+	if delay == "" {
+		return false, nil
+	}
+
+	duration, err := time.ParseDuration(delay)
+	if err != nil {
+		return false, err
+	}
+
+	select {
+	case <-stop:
+		return true, nil
+	case <-time.After(duration):
+		return false, nil
+	}
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -190,6 +215,10 @@ func serve(ctx context.Context, folder string) error {
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM)
+
+	if stopped, err := warmUp(stop); stopped || err != nil {
+		return err
+	}
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {

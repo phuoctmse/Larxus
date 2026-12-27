@@ -239,6 +239,14 @@ that case and asks for `-ready`. When only the new image lacks the port or is ki
 that is still a break, and the report says that the image may not have finished
 starting.
 
+The same guess covers commands. When `-write`, `-read` or `-health` fails on a new
+image that had no readiness signal, `recreate`, `old data` or `health command` is
+not checked, so a real break there can end with exit code `0`. `old data` is also
+not checked when the new image fails on data of an old image that was killed while
+its readiness was a guess. Name the checks in `-require` to fail in that case. A
+`-health` command that is not in the new image and old files that its user cannot
+write are still breaks.
+
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
 empty, each image runs its own command. momus splits it into arguments, so
@@ -291,11 +299,11 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-six small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-eight small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read, one that starts slowly,
-  three that behave alike and must raise nothing (`e2e/`).
+  that all may read, one that is slow to set up, one that is slow to answer, one
+  that never answers, three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on

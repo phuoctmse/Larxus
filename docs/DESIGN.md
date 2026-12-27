@@ -95,6 +95,30 @@ code cannot show.
   still hide that another one closed. An image that is stopped while it is setting up
   may stop on its own then, but not once it runs. An old image that really has no port
   needs `-ready` or a `HEALTHCHECK` for a result.
+- A `-write`, `-read` or `-health` command that fails after such a guess of the new
+  image may only have run too early. `recreate`, `old data` or `health command` is
+  skipped and asks for `-ready`. momus does not run the command again: `-write` may
+  not be safe to run twice, and with `-write` alone there is nothing safe to wait for.
+- When the old image was ready by a guess and was killed when it stopped, the kill
+  may have broken its data. A new image that does not start on it, or whose `-read`
+  or `-write` fails there, makes `old data` a skip.
+- A break stays a break after a guess when waiting cannot explain it: an image that
+  exits, and `-read` that succeeds but prints something else. After a killed old
+  image, the second one counts only because the old image read its data back when it
+  was restarted after that kill. Without that proof `old data` is skipped.
+- A `-health` command that is missing in the new image stays a break, because waiting
+  does not add it. This is only so when Docker's answer says that the command is
+  missing and the container still runs. A program that the shell of `-health` cannot
+  find does not count.
+- Old files that the new user cannot write stay a break, also after a killed old
+  image: owners and modes do not come from the kill. The evidence is the same as
+  without a guess. A `permission denied` in the log alone is not enough, so an image
+  that exits on such files after a killed old image is a skip.
+- The accepted limits of that: a real break can end as "not checked" with exit code 0
+  when there is no readiness signal, unless `-require` names that check. A new image
+  that is killed while it sets up can still give a false break in `recreate`, when it
+  then does not restart or `-read` prints other data. The old image is stopped once
+  more after its restart, and nothing reads its data back after that stop.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says

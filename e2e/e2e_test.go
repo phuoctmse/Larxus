@@ -83,6 +83,8 @@ func dockerfiles() map[string]string {
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
+		"warming":  base + "ENV WARMUP=6s\n",
+		"mute":     base + "ENV WARMUP=1h\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
@@ -519,6 +521,49 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 
 			for _, want := range test.known {
 				expectCheck(t, report, want)
+			}
+		})
+	}
+}
+
+func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
+	const advice = "it may not have finished starting; add -ready to be sure"
+
+	names := []string{recreate, oldData, "health command"}
+
+	for _, test := range []struct {
+		image string
+		ready []string
+		known compare.Status
+	}{
+		{"warming", []string{app, "listening"}, compare.OK},
+		{"mute", []string{app, "offline"}, compare.Break},
+	} {
+		t.Run(test.image, func(t *testing.T) {
+			options := compareOptions("base", test.image)
+			options.Ready, options.Settle, options.Timeout = nil, 3*time.Second, time.Minute
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, name := range names {
+				expectCheck(t, report, expected(name, compare.Skip, advice))
+			}
+
+			if got := report.Unchecked(names); !slices.Equal(got, names) {
+				t.Errorf("-require sees %q as not checked, want %q", got, names)
+			}
+
+			options.Ready = test.ready
+
+			if report, err = runMomus(t, options); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, name := range names {
+				expectCheck(t, report, expected(name, test.known, ""))
 			}
 		})
 	}

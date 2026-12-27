@@ -49,9 +49,9 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 	return []Check{
 		checkf(checkStart, OK, "both start"),
 		judgePlacement(oldFacts, newFacts, options.Volumes),
-		judgeRecreate(oldFacts, newFacts, options.Volumes),
+		judgeRecreate(oldFacts, newFacts, options),
 		judgeOldData(oldFacts, newFacts, result, options),
-		judgeHealth(oldFacts, newFacts),
+		judgeHealth(oldFacts, newFacts, options),
 		judgePorts(oldFacts, newFacts, options),
 		judgeUser(oldFacts, newFacts),
 		judgeShutdown(oldFacts, newFacts, options),
@@ -127,7 +127,17 @@ func shorten(places []string) []string {
 	return places
 }
 
-func judgeRecreate(oldFacts, newFacts Facts, volumes []string) Check {
+func unsure(check Check, hint string) Check {
+	if hint != "" {
+		check.Status, check.Detail = Skip, check.Detail+hint
+	}
+
+	return check
+}
+
+func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
+	volumes := options.Volumes
+
 	switch {
 	case len(volumes) == 0:
 		return checkf(checkRecreate, Skip, "no volumes; name one with -v")
@@ -141,21 +151,26 @@ func judgeRecreate(oldFacts, newFacts Facts, volumes []string) Check {
 	case !oldFacts.keepsData():
 		return checkf(checkRecreate, Skip, "the old image does not keep the -write data either")
 	default:
-		return judgeKeptData(oldFacts, newFacts)
+		return judgeKeptData(oldFacts, newFacts, options)
 	}
 }
 
-func judgeKeptData(oldFacts, newFacts Facts) Check {
+func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
+	hint := readinessHint(newFacts, options)
+
 	switch {
 	case newFacts.Write.CommandMissing || newFacts.Read.CommandMissing:
 		return checkf(checkRecreate, Skip,
 			"the -write or -read command is not in the new image; use one that both images have")
 	case newFacts.Write.Ran && !newFacts.Write.OK:
-		return checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
-			firstLine(newFacts.Write.Output))
+		return unsure(checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
+			firstLine(newFacts.Write.Output)), hint)
 	case !newFacts.Read.OK:
-		return checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
-			firstLine(newFacts.Read.Output))
+		return unsure(checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
+			firstLine(newFacts.Read.Output)), hint)
+	case !newFacts.ReadAgain.OK && hint != "":
+		return checkf(checkRecreate, Skip, "the -read command fails once the new image's container is recreated: %s%s",
+			said(newFacts.ReadAgain), hint)
 	case !newFacts.keepsData():
 		return checkf(checkRecreate, Break,
 			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(newFacts.ReadAgain))
@@ -196,7 +211,9 @@ func compareKeptData(oldRead, newRead, newReadAgain Probe) Check {
 
 func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
 	check := judgeReadingOldData(oldFacts, result)
-	if check.Status == Break || !result.ran || !oldFacts.Restarted {
+	unsureCheck, explained := explainByGuess(check, oldFacts, newFacts, result, options)
+
+	if check.Status == Break && !explained || !result.ran || !oldFacts.Restarted {
 		return check
 	}
 
@@ -206,10 +223,19 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 	case len(places) > 0:
 		return checkf(checkOldData, Break, "the new image runs as uid %s and cannot write to %s, left by the old one",
 			strings.Join(newFacts.UIDs, ","), strings.Join(places, ", "))
+	case explained:
+		return unsureCheck
 	case newFacts.WriteAgain.OK && !result.write.OK:
 		return checkf(checkOldData, Break,
 			"the -write command fails on data written by the old image, but not on the new image's own data: %s",
 			said(result.write))
+	default:
+		return judgeStoppingOnOldData(check, newFacts, result, options)
+	}
+}
+
+func judgeStoppingOnOldData(check Check, newFacts Facts, result upgrade, options Options) Check {
+	switch {
 	case check.Status == Note && result.ending.Killed && !newFacts.Killed:
 		return checkf(checkOldData, Note,
 			"%s; it did not stop on that data and was killed after %s; on its own data it stops in %.1fs",
@@ -220,6 +246,40 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 				"on its own data it stops in %.1fs", options.StopGrace, newFacts.StopTime.Seconds())
 	default:
 		return check
+	}
+}
+
+type oldDataFailures struct{ start, read, write bool }
+
+func failuresOnOldData(check Check, newFacts Facts, result upgrade) oldDataFailures {
+	if check.Status == Break {
+		start := result.startError != ""
+
+		return oldDataFailures{start: start, read: !start && result.read.Ran && !result.read.OK}
+	}
+
+	return oldDataFailures{write: newFacts.WriteAgain.OK && result.write.Ran && !result.write.OK}
+}
+
+func explainByGuess(check Check, oldFacts, newFacts Facts, result upgrade, options Options) (Check, bool) {
+	failed := failuresOnOldData(check, newFacts, result)
+	hint := readinessHint(newFacts, options)
+
+	switch {
+	case failed == oldDataFailures{}:
+		return Check{}, false
+	case oldFacts.Killed && readinessHint(oldFacts, options) != "":
+		return checkf(checkOldData, Skip, "the new image fails on data written by the old one, "+
+			"but the old image was killed when it stopped, and it may not have finished starting; "+
+			"add -ready to be sure"), true
+	case failed.read && hint != "":
+		return checkf(checkOldData, Skip, "the -read command fails on data written by the old image: %s%s",
+			said(result.read), hint), true
+	case failed.write && hint != "":
+		return checkf(checkOldData, Skip, "the -write command fails on data written by the old image: %s%s",
+			said(result.write), hint), true
+	default:
+		return Check{}, false
 	}
 }
 
@@ -295,10 +355,15 @@ func shown(line string) string {
 	return cmp.Or(line, "(an empty line)")
 }
 
-func judgeHealth(oldFacts, newFacts Facts) Check {
+func judgeHealth(oldFacts, newFacts Facts, options Options) Check {
 	switch {
 	case oldFacts.Health.Ran && !newFacts.Health.OK:
-		return checkf(checkHealth, Break, "works on the old image, fails on the new one: %s", said(newFacts.Health))
+		check := checkf(checkHealth, Break, "works on the old image, fails on the new one: %s", said(newFacts.Health))
+		if newFacts.Health.CommandMissing {
+			return check
+		}
+
+		return unsure(check, readinessHint(newFacts, options))
 	case oldFacts.Health.Ran:
 		return checkf(checkHealth, OK, "works on both")
 	case oldFacts.HasHealthcheck && !newFacts.HasHealthcheck:
