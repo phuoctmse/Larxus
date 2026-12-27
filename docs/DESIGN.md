@@ -101,6 +101,29 @@ code cannot show.
   nothing about the image, old or new: the image may well have started. Without
   readiness no other check means anything, and a report full of skips would end
   in exit code 0.
+- When a container exits while a command starts in it, Docker can answer with `no such
+  file or directory`, because the process it wanted to join is gone. That reads like
+  a missing command. So before momus says that a command is missing, it looks whether
+  the container still runs. An exit is then reported as one, with the log.
+- One look is not enough. After an exit Docker said for up to 1.4 seconds that the
+  container still runs, measured in 113 containers on a busy machine. momus looks for
+  2 seconds.
+- It looks that long only after `no such file or directory`. The other answer for a
+  missing command, `executable file not found`, comes from a search inside the
+  container, so an exit does not cause it. Docker gave it for a command that exists
+  only when a missing one ran in the container at the same time, which momus never
+  does. A command given by its name is therefore reported as missing at once, also
+  when the image exits soon after.
+- The accepted limits of that: a missing command given as a path gets the same answer
+  as an exit, so momus waits. This includes `/bin/sh`, which runs `-health`. If the
+  image exits within those 2 seconds, a missing `-ready` command is reported as an
+  exit. If only the new image lacks the `-write`, `-read` or `-health` command, momus
+  looks 2 seconds longer at it than at the old one. When both images exit at about
+  that time, only the new one is blamed.
+- Docker has other answers for an exit, such as `procReady not received`, `error
+  executing setns process`, or an exit code without any text. After those momus looks
+  only once, as after any answer. So when Docker reports the exit late, `-write`,
+  `-read` or `-health` can count as a command that failed, and the exit is not named.
 - An image can still exit after it became ready, while momus runs its commands.
   Docker then answers with an error that does not say why. So momus looks at the
   container after the commands, and an exit counts as a failed start, restart or
