@@ -41,6 +41,8 @@ larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
 
 ## Install
 
+There is no release as Larxus yet: v0.1.0 has files and a command called `momus`.
+
 Download the file for your system from the
 [latest release](https://github.com/phuoctmse/Larxus/releases/latest) and unpack
 it. There are builds for Linux and macOS (amd64 and arm64) and Windows (amd64).
@@ -148,8 +150,8 @@ match and when larxus exits with `1` or `2`:
 ```yaml
 - name: compare the Redis images
   env:
-    VERSION: 0.1.0
-    SHA256: aa60a0ec10546843ddbaf1f68a507f79234fb662b32eec47ae6dcebde5664924
+    VERSION: X.Y.Z
+    SHA256: SHA256_OF_THE_ARCHIVE
   run: |
     archive="$RUNNER_TEMP/larxus.tar.gz"
     curl -fsSL -o "$archive" "https://github.com/phuoctmse/Larxus/releases/download/v$VERSION/larxus_${VERSION}_linux_amd64.tar.gz"
@@ -164,9 +166,9 @@ match and when larxus exits with `1` or `2`:
       redis:7 redis:8
 ```
 
-`SHA256` is the sum of that file in `checksums.txt` of the release. Change it
-together with `VERSION`. Read [Safety](#safety) before you run images from pull
-requests.
+Take `VERSION` and `SHA256`, the sum of that file in `checksums.txt`, from the
+latest release, and change them together. Read [Safety](#safety) before you run
+images from pull requests.
 
 ## Build and run
 
