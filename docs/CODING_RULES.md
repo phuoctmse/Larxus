@@ -9,7 +9,7 @@ The reasons behind the design are in [DESIGN.md](DESIGN.md).
 | --- | --- |
 | Never mount host folders or existing volumes. Never add a flag that does. | `TestCheckVolumeRefusesRealData`, review |
 | Network stays off by default. | `TestNoNetworkByDefault` (e2e) |
-| Everything momus prints goes through the masker in `internal/compare/mask.go`. | `TestHidesSecretsPrintedByTheImage` (e2e), forbidigo, review |
+| Everything larxus prints goes through the masker in `internal/compare/mask.go`. | `TestHidesSecretsPrintedByTheImage` (e2e), forbidigo, review |
 | Only a `main.go` may use `os.Stdout` and `os.Stderr`. | forbidigo |
 | A check that did not run is `Skip` with a reason, never `OK`. | review |
 | No rule names a product. Judge by comparing the two images. | review |
@@ -89,29 +89,29 @@ and Dependabot's messages pass.
 
 | Linter | Why it is off |
 | --- | --- |
-| arangolint | momus does not use ArangoDB. |
-| clickhouselint | momus does not use ClickHouse. |
+| arangolint | larxus does not use ArangoDB. |
+| clickhouselint | larxus does not use ClickHouse. |
 | err113 | It wants a fixed error value for every message. Most of ours are only read by a person. |
 | exhaustruct, exhaustruct_v5 | Leaving a field at its zero value is normal Go. |
-| ginkgolinter | momus does not use Ginkgo. |
+| ginkgolinter | larxus does not use Ginkgo. |
 | gocyclo | cyclop measures the same. |
 | godoclint | It checks doc comments. |
 | godot | It checks comments. |
 | godox | It checks comments. |
 | goheader | It wants a comment at the top of each file. |
 | gomodguard, gomodguard_v2 | depguard already refuses every outside module. |
-| loggercheck | momus uses no logging library. |
+| loggercheck | larxus uses no logging library. |
 | noinlineerr | `if err := f(); err != nil` keeps `err` in the smallest scope. |
 | prealloc | It is about speed, and its documentation says to profile first. |
-| promlinter | momus does not use Prometheus. |
-| protogetter | momus does not use Protocol Buffers. |
-| spancheck | momus does not use OpenTelemetry. |
-| testifylint | momus does not use testify. |
+| promlinter | larxus does not use Prometheus. |
+| protogetter | larxus does not use Protocol Buffers. |
+| spancheck | larxus does not use OpenTelemetry. |
+| testifylint | larxus does not use testify. |
 | testpackage | The unit tests check unexported functions. |
-| unqueryvet | momus has no SQL. |
+| unqueryvet | larxus has no SQL. |
 | wrapcheck | Wrapping would change the messages that users see. Docker's own message is shown as it is. |
 | wsl | Replaced by wsl_v5, which is on. |
-| zerologlint | momus does not use zerolog. |
+| zerologlint | larxus does not use zerolog. |
 
 Parts of linters that are off:
 

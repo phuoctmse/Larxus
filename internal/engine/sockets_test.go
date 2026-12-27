@@ -118,7 +118,7 @@ func TestSocketReaderCanDoNothingElse(t *testing.T) {
 	}
 
 	want := map[string]any{
-		"Image": "image", "Entrypoint": []any{"/momus-sockets"}, "User": "65534:65534", "WorkingDir": "/",
+		"Image": "image", "Entrypoint": []any{"/larxus-sockets"}, "User": "65534:65534", "WorkingDir": "/",
 		"Labels":      map[string]any{Label: "someone"},
 		"Healthcheck": map[string]any{"Test": []any{"NONE"}},
 		"HostConfig": map[string]any{
@@ -135,9 +135,9 @@ func TestSocketsRefusesWhatItCannotTrust(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct{ architecture, exitCode, output, want string }{
-		{"riscv64", "0", socketOutput, "momus has no program for riscv64 images"},
-		{"", "0", socketOutput, "momus has no program for unknown images"},
-		{"../amd64.s", "0", socketOutput, "momus has no program for ../amd64.s images"},
+		{"riscv64", "0", socketOutput, "larxus has no program for riscv64 images"},
+		{"", "0", socketOutput, "larxus has no program for unknown images"},
+		{"../amd64.s", "0", socketOutput, "larxus has no program for ../amd64.s images"},
 		{"amd64", "1", socketOutput, "exit code 1"},
 		{"amd64", "0", "", "printed no TCP table"},
 		{"amd64", "0", "udp\n" + udpTable, "printed no TCP table"},

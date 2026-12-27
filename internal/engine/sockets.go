@@ -18,7 +18,7 @@ import (
 var socketReaders embed.FS
 
 const (
-	socketReaderName  = "momus-sockets"
+	socketReaderName  = "larxus-sockets"
 	socketReaderMode  = 0o755
 	socketTableTitle  = "local_address"
 	socketUDPMark     = "udp\n"
@@ -38,7 +38,7 @@ type SocketTables struct {
 func (c *Client) Sockets(ctx context.Context, query SocketQuery) (SocketTables, error) {
 	program, err := socketReaders.ReadFile("sockets/" + query.Architecture)
 	if err != nil || strings.Contains(query.Architecture, ".") {
-		return SocketTables{}, fmt.Errorf("momus has no program for %s images", cmp.Or(query.Architecture, "unknown"))
+		return SocketTables{}, fmt.Errorf("larxus has no program for %s images", cmp.Or(query.Architecture, "unknown"))
 	}
 
 	id, err := c.createSocketReader(ctx, query)

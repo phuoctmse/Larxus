@@ -36,7 +36,7 @@ const (
 	largerThanAnyBuffer = 1 << 20
 )
 
-func newPipeName() string { return "momus-test-" + rand.Text() }
+func newPipeName() string { return "larxus-test-" + rand.Text() }
 
 func windowsProc(library, name string) *syscall.LazyProc {
 	return syscall.NewLazyDLL(library).NewProc(name)
@@ -325,7 +325,7 @@ func TestPipeReadsWhileItWrites(t *testing.T) {
 	t.Parallel()
 
 	pipe := connectedPipe(t)
-	sent := bytes.Repeat([]byte("momus"), largerThanAnyBuffer)
+	sent := bytes.Repeat([]byte("larxus"), largerThanAnyBuffer)
 	results := make(chan error, 2)
 
 	go func() {

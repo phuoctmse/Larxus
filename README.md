@@ -1,11 +1,9 @@
-# Momus
+# Larxus
 
-[![CI](https://github.com/phuoctmse/Momus/actions/workflows/ci.yml/badge.svg)](https://github.com/phuoctmse/Momus/actions/workflows/ci.yml)
+[![CI](https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml/badge.svg)](https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**The god who finds fault. Now he reviews your container images.**
-
-Can the new image replace the old one? Momus runs two images the same way, side
+Can the new image replace the old one? Larxus runs two images the same way, side
 by side, and reports what would break if you swapped them: data that no longer
 lands in your volume, old data the new image cannot read, health commands that
 stopped working, ports that closed, a shutdown that turned into a kill.
@@ -21,7 +19,7 @@ Two official MySQL images. The new one starts and looks healthy, but it refuses
 the data that the old one wrote:
 
 ```console
-$ momus -e MYSQL_ROOT_PASSWORD=momus-only -ready 'mysqladmin ping -h 127.0.0.1' mysql:8.4 mysql:26.10
+$ larxus -e MYSQL_ROOT_PASSWORD=larxus-only -ready 'mysqladmin ping -h 127.0.0.1' mysql:8.4 mysql:26.10
 
 ok     start           both start
 ok     data placement  both write to /var/lib/mysql
@@ -38,57 +36,57 @@ ok     shutdown        both stop on their own with exit code 0
 ```
 
 `...` marks what is cut here. Going through the version between them works:
-momus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
+larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
 `mysql:26.10`.
 
 ## Install
 
 Download the file for your system from the
-[latest release](https://github.com/phuoctmse/Momus/releases/latest) and unpack
+[latest release](https://github.com/phuoctmse/Larxus/releases/latest) and unpack
 it. There are builds for Linux and macOS (amd64 and arm64) and Windows (amd64).
 `checksums.txt` has their SHA-256 sums. To check that a file was built by this
 repository:
 
 ```sh
-gh attestation verify FILE --repo phuoctmse/Momus
+gh attestation verify FILE --repo phuoctmse/Larxus
 ```
 
 Or with Go 1.27+. The module path is all lower case:
 
 ```sh
-go install github.com/phuoctmse/momus@latest
+go install github.com/phuoctmse/larxus@latest
 ```
 
 ## First run
 
-Pull both images first; momus does not do that. The image you run now comes first,
+Pull both images first; larxus does not do that. The image you run now comes first,
 then the one you want. `-write` stores something and `-read` prints it, in temporary
-volumes, never in yours. `momus` is the file you unpacked: put it in your `PATH`, or
-write `./momus`.
+volumes, never in yours. `larxus` is the file you unpacked: put it in your `PATH`, or
+write `./larxus`.
 
 PostgreSQL:
 
 ```sh
 docker pull postgres:17
 docker pull postgres:18
-momus -e POSTGRES_PASSWORD=momus-only \
+larxus -e POSTGRES_PASSWORD=larxus-only \
   -ready 'pg_isready -h 127.0.0.1 -U postgres' \
-  -write "psql -U postgres -c 'create table if not exists momus(x int); insert into momus values (42)'" \
-  -read "psql -U postgres -Atc 'select x from momus'" \
+  -write "psql -U postgres -c 'create table if not exists larxus(x int); insert into larxus values (42)'" \
+  -read "psql -U postgres -Atc 'select x from larxus'" \
   postgres:17 postgres:18
 ```
 
-Redis. Without `-v`, momus takes the `VOLUME` of the old image. `redis:7` has `/data`,
+Redis. Without `-v`, larxus takes the `VOLUME` of the old image. `redis:7` has `/data`,
 but `redis:8` has none, so between two `redis:8` images you need `-v`. With `-e`,
 `redis-cli` fails when Redis answers with an error:
 
 ```sh
 docker pull redis:7
 docker pull redis:8
-momus -v /data \
+larxus -v /data \
   -ready 'redis-cli -e ping' \
-  -write 'redis-cli -e set momus 42' \
-  -read 'redis-cli -e get momus' \
+  -write 'redis-cli -e set larxus 42' \
+  -read 'redis-cli -e get larxus' \
   redis:7 redis:8
 ```
 
@@ -140,12 +138,12 @@ After a `BREAK`, look at which check broke:
 - `old data` means that the new image cannot use the old files. Convert them with the
   database's own tools (for PostgreSQL `pg_upgrade`, or dump and restore) or, where
   the database supports it, go through a version between, as in the
-  [example](#example). momus does not convert data, so `old data` stays a break.
+  [example](#example). larxus does not convert data, so `old data` stays a break.
 
 ### In CI
 
 A step for GitHub Actions on `ubuntu-latest`. It fails when the checksum does not
-match and when momus exits with `1` or `2`:
+match and when larxus exits with `1` or `2`:
 
 ```yaml
 - name: compare the Redis images
@@ -153,16 +151,16 @@ match and when momus exits with `1` or `2`:
     VERSION: 0.1.0
     SHA256: aa60a0ec10546843ddbaf1f68a507f79234fb662b32eec47ae6dcebde5664924
   run: |
-    archive="$RUNNER_TEMP/momus.tar.gz"
-    curl -fsSL -o "$archive" "https://github.com/phuoctmse/Momus/releases/download/v$VERSION/momus_${VERSION}_linux_amd64.tar.gz"
+    archive="$RUNNER_TEMP/larxus.tar.gz"
+    curl -fsSL -o "$archive" "https://github.com/phuoctmse/Larxus/releases/download/v$VERSION/larxus_${VERSION}_linux_amd64.tar.gz"
     echo "$SHA256  $archive" | sha256sum --check
-    tar -xzf "$archive" -C "$RUNNER_TEMP" momus
+    tar -xzf "$archive" -C "$RUNNER_TEMP" larxus
     docker pull redis:7
     docker pull redis:8
-    "$RUNNER_TEMP/momus" -v /data \
+    "$RUNNER_TEMP/larxus" -v /data \
       -ready 'redis-cli -e ping' \
-      -write 'redis-cli -e set momus 42' \
-      -read 'redis-cli -e get momus' \
+      -write 'redis-cli -e set larxus 42' \
+      -read 'redis-cli -e get larxus' \
       redis:7 redis:8
 ```
 
@@ -176,17 +174,17 @@ Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
 dependencies.
 
 ```sh
-go build -o momus .
+go build -o larxus .
 docker pull OLD && docker pull NEW
-./momus -e NAME=value OLD NEW
+./larxus -e NAME=value OLD NEW
 ```
 
-On Windows, build `momus.exe` with `go build -o momus.exe .`. It reaches Docker
+On Windows, build `larxus.exe` with `go build -o larxus.exe .`. It reaches Docker
 through its named pipe. This was tried with Docker Desktop. `scripts/dev.ps1` runs
-momus in a Linux container instead:
+larxus in a Linux container instead:
 
 ```powershell
-scripts/dev.ps1 run <momus arguments>
+scripts/dev.ps1 run <larxus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
@@ -196,7 +194,7 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
 
-`momus -version` prints the version, the commit and the Go version.
+`larxus -version` prints the version, the commit and the Go version.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -226,7 +224,7 @@ if a line of them is new: the old image printed it neither at first nor after it
 container was recreated. Warnings are what the command prints on standard error.
 
 ```sh
-momus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
+larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
 A check that could not run is printed as `-` with the reason. It is never
@@ -235,7 +233,7 @@ check. In CI, name the checks that must run with `-require`, or `all`. When one 
 them did not run and nothing broke, the exit code is `2`, and the last line names it:
 
 ```sh
-momus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
+larxus -require 'recreate,old data' -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
 With `-json` that line goes to standard error. `all` asks for `-health`, `-read` and a
@@ -245,7 +243,7 @@ data that the image made at startup. When it prints nothing there on both images
 are skipped, so `-require` notices, unless the two print different warnings.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
-a moment to start. Without either, momus only waits until the image stayed up for
+a moment to start. Without either, larxus only waits until the image stayed up for
 `-settle` (3 seconds by default), and that is a guess. The old image may then have no
 open port yet, or not handle the stop signal yet. `ports` or `shutdown` is skipped in
 that case and asks for `-ready`. When only the new image lacks the port or is killed,
@@ -254,12 +252,12 @@ starting.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
-empty, each image runs its own command. momus splits it into arguments, so
+empty, each image runs its own command. larxus splits it into arguments, so
 nothing expands variables in it.
 
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
-The `-ready` command must be in both images; otherwise momus stops with exit
+The `-ready` command must be in both images; otherwise larxus stops with exit
 code 2.
 
 In `-command`, `-ready`, `-write` and `-read`, these shell operators are refused with
@@ -273,7 +271,7 @@ The new image runs `-write` up to three times, apart from the starts for ports b
 once from empty, once after its container is recreated, and once on the old image's
 data.
 
-When only one image has a UDP port open, momus starts that image once or twice more,
+When only one image has a UDP port open, larxus starts that image once or twice more,
 from empty and with the same commands, to see whether it always opens that port.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
@@ -298,7 +296,7 @@ If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:
 
 ```sh
-momus -read-only -cap-drop ALL -memory 512m OLD NEW
+larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 ```
 
 ## Safety
@@ -307,15 +305,16 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
   host folders and existing volumes.
 - **No network by default.** The containers cannot send mail, run migrations or
   read a queue. `-allow-network` turns that off.
-- **Environment values are hidden** in every line momus prints. Short or
+- **Environment values are hidden** in every line larxus prints. Short or
   numeric values are shown unless the variable's name looks sensitive.
   A secret written in `-command` is not hidden if an image prints it; use `-e`.
 - **Nothing is collected or sent.**
 - Access to Docker is equivalent to root on the machine. Do not run images from
   untrusted pull requests on a shared runner.
-- If momus itself is killed, `momus clean` removes what it left behind.
-  It removes only resources with momus's label, including those of a run
-  that is still going.
+- If larxus itself is killed, `larxus clean` removes what it left behind.
+  It removes only resources with larxus's label, including those of a run
+  that is still going. It also removes what Momus v0.1.0, the former name of
+  Larxus, left behind under its own label.
 
 ## Limits
 
@@ -330,7 +329,7 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - A new image can damage old data and only warn about it. `-read` checks only the
   lines it prints, so a damaged index stays hidden when `-read` just lists the data.
   A `-read` that looks each value up through the index finds more.
-- momus keeps the first 64 KiB of what `-read` prints, warnings included. A warning
+- larxus keeps the first 64 KiB of what `-read` prints, warnings included. A warning
   that comes after a longer list is not seen.
 - An old image that never opens a port needs `-ready` or a `HEALTHCHECK` for a result
   in `ports`.
@@ -367,11 +366,6 @@ go test -tags e2e -count=1 ./e2e    # about a minute, needs Docker, no registry
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md),
 [SECURITY.md](SECURITY.md) and the [changelog](CHANGELOG.md).
-
-## The name
-
-In a fable of Aesop, Momus judged what Zeus, Poseidon and Athena had made, and
-found fault with all three. He was later thrown out of Olympus.
 
 ## License
 

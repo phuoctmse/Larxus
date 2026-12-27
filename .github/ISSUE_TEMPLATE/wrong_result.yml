@@ -1,5 +1,5 @@
 name: "Wrong result"
-description: "momus missed a break or reported a false one"
+description: "larxus missed a break or reported a false one"
 title: "wrong result: "
 labels: ["bug"]
 body:
@@ -53,6 +53,6 @@ body:
     id: environment
     attributes:
       label: "Environment"
-      value: "momus version (momus -version):\ndocker version:\nOS:\n"
+      value: "larxus version (larxus -version):\ndocker version:\nOS:\n"
     validations:
       required: true

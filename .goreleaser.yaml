@@ -1,6 +1,6 @@
 version: 2
 
-project_name: momus
+project_name: larxus
 
 builds:
   - env:

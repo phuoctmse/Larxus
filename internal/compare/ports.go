@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 )
 
 func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *Facts) error {
-	name := "momus-" + r.runID + "-" + side.side + "-ports"
+	name := "larxus-" + r.runID + "-" + side.side + "-ports"
 	defer r.removeContainer(ctx, name)
 
 	sockets, err := r.docker.Sockets(ctx, engine.SocketQuery{
@@ -39,7 +39,7 @@ func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *
 	}
 
 	if err != nil {
-		facts.PortsError = "momus could not read the open ports: " + said(Probe{Output: err.Error()})
+		facts.PortsError = "larxus could not read the open ports: " + said(Probe{Output: err.Error()})
 
 		return nil
 	}
@@ -97,7 +97,7 @@ func (r *runner) confirmPorts(ctx context.Context, side subject, suspects []stri
 		if failure := again.portsFailure(); failure != "" {
 			facts.Ports = minus(facts.Ports, suspects)
 			facts.PortsUnsure = fmt.Sprintf(
-				"only the %s image had %s open, and momus could not check that it always does, because %s",
+				"only the %s image had %s open, and larxus could not check that it always does, because %s",
 				side.side, listed, failure)
 
 			return nil
@@ -129,7 +129,7 @@ func (r *runner) startAgain(ctx context.Context, side subject) (Facts, error) {
 
 	side.side += "-again"
 	side.volumes = map[string]string{}
-	name := "momus-" + r.runID + "-" + side.side
+	name := "larxus-" + r.runID + "-" + side.side
 
 	defer r.removeVolumes(ctx, side.volumes)
 	defer r.removeContainer(ctx, name)

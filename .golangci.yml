@@ -41,7 +41,7 @@ linters:
           list-mode: strict
           allow:
             - $gostd
-            - github.com/phuoctmse/momus
+            - github.com/phuoctmse/larxus
     errcheck:
       check-type-assertions: true
       check-blank: true

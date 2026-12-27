@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const readerSuffix = "-ports"
@@ -63,7 +63,7 @@ func (f *portsDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 
 	switch path.Base(req.URL.Path) {
 	case "create":
-		_, name, _ := strings.Cut(strings.TrimPrefix(req.URL.Query().Get("name"), "momus-"), "-")
+		_, name, _ := strings.Cut(strings.TrimPrefix(req.URL.Query().Get("name"), "larxus-"), "-")
 		f.recordHostname(name, req)
 		answer(res, map[string]any{"Id": name})
 	case "start":
@@ -251,7 +251,7 @@ func TestUDPPortsWhenReadinessIsAGuess(t *testing.T) {
 		{
 			name: "the only port cannot be confirmed", guessed: true, dies: oldAgain, startedAgain: []string{oldAgain},
 			open: map[string][]string{"old": {"53/udp"}, "new": {""}},
-			want: Check{Status: Skip, Detail: "only the old image had 53/udp open, and momus could not check " +
+			want: Check{Status: Skip, Detail: "only the old image had 53/udp open, and larxus could not check " +
 				"that it always does, because another start failed: exited with code 3"},
 		},
 	})
@@ -259,7 +259,7 @@ func TestUDPPortsWhenReadinessIsAGuess(t *testing.T) {
 
 func TestFailedSecondStartIsNeverOK(t *testing.T) {
 	const (
-		unsure = "only the old image had 53/udp open, and momus could not check that it always does, because "
+		unsure = "only the old image had 53/udp open, and larxus could not check that it always does, because "
 		exited = "another start failed: exited with code 3"
 	)
 
@@ -281,7 +281,7 @@ func TestFailedSecondStartIsNeverOK(t *testing.T) {
 			name: "its ports cannot be read", unread: newAgain, startedAgain: []string{newAgain},
 			open: map[string][]string{"old": {"53/tcp"}, "new": {"53/tcp 53/udp"}},
 			want: Check{Status: Skip, Detail: strings.Replace(unsure, "old", "new", 1) +
-				"momus could not read the open ports: the program that reads them stopped with exit code 1"},
+				"larxus could not read the open ports: the program that reads them stopped with exit code 1"},
 		},
 		{
 			name: "the new image exits, and the old one has ports that are left out", dies: newAgain,
@@ -289,7 +289,7 @@ func TestFailedSecondStartIsNeverOK(t *testing.T) {
 			open: map[string][]string{
 				"old": {"53/udp 1161/udp"}, oldAgain: {"53/udp 3333/udp"}, "new": {"53/udp 2222/udp"},
 			},
-			want: Check{Status: Skip, Detail: "only the new image had 2222/udp open, and momus could not check " +
+			want: Check{Status: Skip, Detail: "only the new image had 2222/udp open, and larxus could not check " +
 				"that it always does, because another start failed: exited with code 3" +
 				"; not counted, because not every start had them open: 1161/udp"},
 		},
@@ -419,7 +419,7 @@ func TestSaysHowTheOtherStartFailed(t *testing.T) {
 		}, t.Logf)
 
 		want := Check{Name: checkPorts, Status: Skip, Detail: "only the old image had 53/udp open, " +
-			"and momus could not check that it always does, because another start failed: " + test.want}
+			"and larxus could not check that it always does, because another start failed: " + test.want}
 		if err != nil || !slices.Contains(report.Checks, want) {
 			t.Errorf("%s: want %+v in %+v, %v", test.how, want, report.Checks, err)
 		}
