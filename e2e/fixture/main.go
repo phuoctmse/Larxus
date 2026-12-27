@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,7 +35,7 @@ func main() {
 
 func run(ctx context.Context, name string, args []string) error {
 	folder := os.Getenv("DATA")
-	stored := filepath.Join(folder, "value")
+	stored := filepath.Join(folder, cmp.Or(os.Getenv("FILE"), "value"))
 
 	if name == "sh" {
 		return runAsShell(ctx, args[1])
@@ -177,7 +178,20 @@ func setUpSlowly() error {
 	return err
 }
 
-func warmUp(stop <-chan os.Signal) (bool, error) {
+func wipe(folder string) error {
+	if os.Getenv("WIPE") == "" {
+		return nil
+	}
+
+	err := os.Remove(filepath.Join(folder, "value"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	return err
+}
+
+func warmUp() (bool, error) {
 	delay := os.Getenv("WARMUP")
 	if delay == "" {
 		return false, nil
@@ -187,6 +201,11 @@ func warmUp(stop <-chan os.Signal) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+
+	defer signal.Stop(stop)
 
 	select {
 	case <-stop:
@@ -205,6 +224,14 @@ func serve(ctx context.Context, folder string) error {
 		runtime.KeepAlive(bytes.Repeat([]byte{1}, hungryMemory))
 	}
 
+	if stopped, err := warmUp(); stopped || err != nil {
+		return err
+	}
+
+	if err := wipe(folder); err != nil {
+		return err
+	}
+
 	if err := writeOutsideData(); err != nil {
 		return err
 	}
@@ -215,10 +242,6 @@ func serve(ctx context.Context, folder string) error {
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM)
-
-	if stopped, err := warmUp(stop); stopped || err != nil {
-		return err
-	}
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {

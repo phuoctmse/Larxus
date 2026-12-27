@@ -96,29 +96,39 @@ code cannot show.
   may stop on its own then, but not once it runs. An old image that really has no port
   needs `-ready` or a `HEALTHCHECK` for a result.
 - A `-write`, `-read` or `-health` command that fails after such a guess of the new
-  image may only have run too early. `recreate`, `old data` or `health command` is
-  skipped and asks for `-ready`. momus does not run the command again: `-write` may
-  not be safe to run twice, and with `-write` alone there is nothing safe to wait for.
+  image may only have run too early. `recreate` or `health command` is skipped and
+  asks for `-ready`. momus does not run the command again: `-write` may not be safe
+  to run twice, and with `-write` alone there is nothing safe to wait for.
+- A new image that wrote nothing to a volume after its `-write` failed makes `data
+  placement` a skip then. Data that it wrote to another place stays a break.
 - When the old image was ready by a guess and was killed when it stopped, the kill
-  may have broken its data. A new image that does not start on it, or whose `-read`
-  or `-write` fails there, makes `old data` a skip.
-- A break stays a break after a guess when waiting cannot explain it: an image that
-  exits, and `-read` that succeeds but prints something else. After a killed old
-  image, the second one counts only because the old image read its data back when it
-  was restarted after that kill. Without that proof `old data` is skipped.
+  may have broken its data. The proof that it did not is that the old image restarted
+  and read its data back. Without it, a new image that does not start on the data, or
+  whose `-write` fails there, makes `old data` a skip. This comes before the rules
+  below, whatever the new image did before. The skip still shows why it failed.
+- A new image whose `-read` answered in its first run, and whose `-write` did not
+  fail if there is one, was ready in time. A `-read` that fails after the container
+  is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
+  Without that success `old data` is skipped.
+- A break also stays when waiting cannot explain it: an image that exits, and
+  `-read` that succeeds but prints something else.
 - A `-health` command that is missing in the new image stays a break, because waiting
   does not add it. This is only so when Docker's answer says that the command is
   missing and the container still runs. A program that the shell of `-health` cannot
   find does not count.
 - Old files that the new user cannot write stay a break, also after a killed old
   image: owners and modes do not come from the kill. The evidence is the same as
-  without a guess. A `permission denied` in the log alone is not enough, so an image
-  that exits on such files after a killed old image is a skip.
-- The accepted limits of that: a real break can end as "not checked" with exit code 0
-  when there is no readiness signal, unless `-require` names that check. A new image
-  that is killed while it sets up can still give a false break in `recreate`, when it
-  then does not restart or `-read` prints other data. The old image is stopped once
-  more after its restart, and nothing reads its data back after that stop.
+  without a guess. A `permission denied` in the log alone is not enough.
+- The accepted limits of that:
+  - A real break can end as "not checked" with exit code 0 when there is no
+    readiness signal, unless `-require` names that check.
+  - A new image that is fast on its own data but slow on old data, for example
+    because it converts it, can still get a false break.
+  - A new image that is killed while it sets up can still give a false break in
+    `recreate`, when it then does not restart or `-read` prints other data.
+  - The old image is stopped once more after its restart, and momus does not notice
+    a kill at that stop. So `old data` can still be a false break, also for the same
+    image on both sides, and also when the first stop was clean.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says

@@ -74,6 +74,10 @@ func (f Facts) keepsData() bool {
 	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }
 
+func (f Facts) answeredAtFirst() bool {
+	return f.Read.OK && (!f.Write.Ran || f.Write.OK)
+}
+
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
 	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 

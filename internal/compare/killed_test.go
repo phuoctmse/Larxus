@@ -33,20 +33,28 @@ func TestOldImageKilledAfterAGuess(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const exited = "the new image became ready, then exited with code 3"
+
 	for _, test := range []struct {
-		name  string
-		ready []string
-		want  Status
-		says  string
+		name         string
+		ready, probe []string
+		read         bool
+		want         Status
+		says         string
 	}{
-		{"readiness was a guess", nil, Skip, "add -ready to be sure"},
-		{"-ready", []string{"ping"}, Break, "on data written by the old image, the new image exited with code 3"},
+		{"a guess and no -read", nil, []string{"set"}, false, Skip, "add -ready to be sure; on its data " + exited},
+		{"a guess, the data was read back", nil, []string{"get"}, true, Break, exited},
+		{"-ready and no -read", []string{"ping"}, []string{"set"}, false, Break, "the new image exited with code 3"},
 	} {
 		docker.dies, docker.dead, docker.created = "new-3", false, map[string]int{}
 
 		options := Options{
-			Old: "old", New: "new", Volumes: []string{"/data"}, Read: []string{"get"},
-			Ready: test.ready, Timeout: time.Minute,
+			Old: "old", New: "new", Volumes: []string{"/data"}, Ready: test.ready, Timeout: time.Minute,
+		}
+		if test.read {
+			options.Read = test.probe
+		} else {
+			options.Write = test.probe
 		}
 
 		report, err := Run(t.Context(), client, options, t.Logf)

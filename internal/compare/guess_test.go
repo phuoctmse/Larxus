@@ -148,10 +148,9 @@ func TestJudgeRecreateWhenReadinessIsAGuess(t *testing.T) {
 			seen.newFacts.Read = failed("refused")
 		}, broke("the -read command fails on the new image: refused"),
 			unsure("the -read command fails on the new image: refused")),
-		unsureWhenNewGuessed("the read command fails after the restart", func(seen *situation) {
+		sameFor("the read command fails after the restart", func(seen *situation) {
 			seen.newFacts.ReadAgain = failed("refused")
-		}, broke("DATA LOST: it was readable, then gone once the container was recreated (refused)"),
-			unsure("the -read command fails once the new image's container is recreated: refused")),
+		}, broke("DATA LOST: it was readable, then gone once the container was recreated (refused)")),
 		sameFor("the data is gone after the restart", func(seen *situation) {
 			seen.newFacts.ReadAgain = answered("0")
 		}, broke("DATA LOST: it was readable, then gone once the container was recreated (0)")),
@@ -185,32 +184,73 @@ func leftUnwritable(seen *situation) {
 
 const cannotWrite = "the new image runs as uid 999 and cannot write to /data (uid 1, mode 0755), left by the old one"
 
+func readFailedAtFirst(seen *situation) { seen.newFacts.Read = failed("refused") }
+
+func writeFailedAtFirst(seen *situation) { seen.newFacts.Write = failed("refused") }
+
+func noReadGiven(seen *situation) {
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = Probe{}, Probe{}
+	seen.newFacts.Read, seen.newFacts.ReadAgain = Probe{}, Probe{}
+	seen.result.read = Probe{}
+}
+
+func writeFailsOnOldData(seen *situation) {
+	seen.newFacts.WriteAgain, seen.result.write = answered(""), failed("refused")
+}
+
+func readFailsOnOldData(seen *situation) { seen.result.read = failed("refused") }
+
+func exitsOnOldData(seen *situation) {
+	seen.result = upgrade{ran: true, startError: "exited with code 1; last log lines:\ncannot load"}
+}
+
+func all(changes ...func(seen *situation)) func(seen *situation) {
+	return func(seen *situation) {
+		for _, change := range changes {
+			change(seen)
+		}
+	}
+}
+
+const (
+	readBroke  = "the new image starts but does not see data written by the old one (refused)"
+	writeBroke = "the -write command fails on data written by the old image, " +
+		"but not on the new image's own data: refused"
+	exitBroke = "on data written by the old image, the new image exited with code 1; last log lines:\ncannot load"
+)
+
 func TestJudgeOldDataWhenTheNewReadinessIsAGuess(t *testing.T) {
 	t.Parallel()
 
-	reads := Check{Status: OK, Detail: "the new image reads data written by the old one"}
+	broke := func(detail string) Check { return Check{Status: Break, Detail: detail} }
+	readUnsure := Check{
+		Status: Skip,
+		Detail: "the -read command fails on data written by the old image: refused" + mayNotHaveStarted,
+	}
+	writeUnsure := Check{
+		Status: Skip,
+		Detail: "the -write command fails on data written by the old image: refused" + mayNotHaveStarted,
+	}
 
 	expectGuesses(t, checkOldData, []guessCase{
-		unsureWhenNewGuessed("the read command fails", func(seen *situation) {
-			seen.result.read = failed("refused")
-		}, Check{Status: Break, Detail: "the new image starts but does not see data written by the old one (refused)"},
-			Check{Status: Skip, Detail: "the -read command fails on data written by the old image: refused" +
-				mayNotHaveStarted}),
-		unsureWhenNewGuessed("the write command fails", func(seen *situation) {
-			seen.newFacts.WriteAgain, seen.result.write = answered(""), failed("refused")
-		}, Check{Status: Break, Detail: "the -write command fails on data written by the old image, " +
-			"but not on the new image's own data: refused"},
-			Check{Status: Skip, Detail: "the -write command fails on data written by the old image: refused" +
-				mayNotHaveStarted}),
-		sameFor("the new image does not start", func(seen *situation) {
-			seen.result = upgrade{ran: true, startError: "exited with code 1"}
-		}, Check{Status: Break, Detail: "on data written by the old image, the new image exited with code 1"}),
-		unsureWhenNewGuessed("the read command fails and the data cannot be written", func(seen *situation) {
-			leftUnwritable(seen)
-			seen.result.read = failed("permission denied")
-		}, Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
-			"(permission denied)"}, Check{Status: Break, Detail: cannotWrite}),
-		sameFor("the new image reads it", func(*situation) {}, reads),
+		sameFor("the read command fails after a good first run", readFailsOnOldData, broke(readBroke)),
+		sameFor("the write command fails after a good first run", writeFailsOnOldData, broke(writeBroke)),
+		unsureWhenNewGuessed("the read command fails, also in the first run",
+			all(readFailsOnOldData, readFailedAtFirst),
+			broke(readBroke), readUnsure),
+		unsureWhenNewGuessed("the read command fails, the first write failed",
+			all(readFailsOnOldData, writeFailedAtFirst),
+			broke(readBroke), readUnsure),
+		unsureWhenNewGuessed("the write command fails, also in the first run",
+			all(writeFailsOnOldData, writeFailedAtFirst),
+			broke(writeBroke), writeUnsure),
+		unsureWhenNewGuessed("the write command fails and there is no -read", all(noReadGiven, writeFailsOnOldData),
+			broke(writeBroke), writeUnsure),
+		sameFor("the new image does not start", exitsOnOldData, broke(exitBroke)),
+		unsureWhenNewGuessed("the read command fails and the data cannot be written",
+			all(leftUnwritable, readFailsOnOldData, readFailedAtFirst), broke(readBroke), broke(cannotWrite)),
+		sameFor("the new image reads it", func(*situation) {},
+			Check{Status: OK, Detail: "the new image reads data written by the old one"}),
 	})
 }
 
@@ -218,54 +258,78 @@ func TestJudgeOldDataAfterAKillWithAGuess(t *testing.T) {
 	t.Parallel()
 
 	const (
-		unsure = "the new image fails on data written by the old one, but the old image was killed " +
-			"when it stopped, and it may not have finished starting; add -ready to be sure"
-		startFails = "on data written by the old image, the new image exited with code 1: permission denied"
-		noRead     = "the new image starts but does not see data written by the old one (0); " +
+		unsure = "the old image was killed when it stopped, and it may not have finished starting; " +
+			"add -ready to be sure; on its data "
+		noRead = "the new image starts but does not see data written by the old one (0); " +
 			"this line of the old answer is missing: 42"
 	)
 
-	kill := func(change func(seen *situation)) func(seen *situation) {
-		return func(seen *situation) {
+	broke := func(detail string) Check { return Check{Status: Break, Detail: detail} }
+	skipped := func(detail string) Check { return Check{Status: Skip, Detail: detail} }
+	exitUnsure := skipped(unsure + "the new image exited with code 1; last log lines:\ncannot load")
+	writeUnsure := skipped(unsure + "the -write command fails: refused")
+
+	kill := func(changes ...func(seen *situation)) func(seen *situation) {
+		return all(append(changes, func(seen *situation) {
 			seen.oldFacts.Ending = Ending{Killed: true, ExitCode: exitKilled}
-			change(seen)
-		}
+		})...)
 	}
-	unsureCheck := Check{Status: Skip, Detail: unsure}
 
 	expectGuesses(t, checkOldData, []guessCase{
-		unsureWhenOldGuessed("the new image does not start", kill(func(seen *situation) {
-			seen.result = upgrade{ran: true, startError: "exited with code 1: permission denied"}
-		}), Check{Status: Break, Detail: startFails}, unsureCheck),
+		sameFor("the new image does not start, the old one read its data back", kill(exitsOnOldData), broke(exitBroke)),
+		unsureWhenOldGuessed("the new image does not start and nothing was read", kill(noReadGiven, exitsOnOldData),
+			broke(exitBroke), exitUnsure),
+		unsureWhenOldGuessed("the new image does not start, the old one read other data",
+			kill(exitsOnOldData, func(seen *situation) { seen.oldFacts.ReadAgain = answered("0") }),
+			broke(exitBroke), exitUnsure),
+		sameFor("the read command fails after a good first run", kill(readFailsOnOldData), broke(readBroke)),
+		sameFor("the write command fails after a good first run", kill(writeFailsOnOldData), broke(writeBroke)),
 		{
-			"the write command fails", kill(func(seen *situation) {
-				seen.newFacts.WriteAgain, seen.result.write = answered(""), failed("refused")
-			}),
-			Check{Status: Break, Detail: "the -write command fails on data written by the old image, " +
-				"but not on the new image's own data: refused"},
-			unsureCheck,
-			Check{Status: Skip, Detail: "the -write command fails on data written by the old image: refused" +
-				mayNotHaveStarted},
-			unsureCheck,
+			"the read command fails, also in the first run", kill(readFailsOnOldData, readFailedAtFirst),
+			broke(readBroke), broke(readBroke),
+			skipped("the -read command fails on data written by the old image: refused" + mayNotHaveStarted),
+			skipped("the -read command fails on data written by the old image: refused" + mayNotHaveStarted),
 		},
-		sameFor("other data, and the old image read its own back", kill(func(seen *situation) {
-			seen.result.read = answered("0")
-		}), Check{Status: Break, Detail: noRead}),
+		{
+			"the write command fails and there is no -read", kill(noReadGiven, writeFailsOnOldData),
+			broke(writeBroke), writeUnsure,
+			skipped("the -write command fails on data written by the old image: refused" + mayNotHaveStarted),
+			writeUnsure,
+		},
+		sameFor("other data, and the old image read its own back",
+			kill(func(seen *situation) { seen.result.read = answered("0") }), broke(noRead)),
 		sameFor("other data, and the old image did not read its own back", kill(func(seen *situation) {
 			seen.oldFacts.ReadAgain = answered("0")
 			seen.result.read = answered("0")
-		}), Check{Status: Skip, Detail: "the old image does not read the same from its own data either"}),
-		sameFor("the files cannot be written", kill(leftUnwritable), Check{Status: Break, Detail: cannotWrite}),
+		}), skipped("the old image does not read the same from its own data either")),
+		sameFor("the files cannot be written", kill(leftUnwritable), broke(cannotWrite)),
 		{
-			"the files cannot be written and the read fails", kill(func(seen *situation) {
-				leftUnwritable(seen)
-				seen.result.read = failed("permission denied")
-			}),
-			Check{Status: Break, Detail: "the new image starts but does not see data written by the old one " +
-				"(permission denied)"},
-			Check{Status: Break, Detail: cannotWrite},
-			Check{Status: Break, Detail: cannotWrite},
-			Check{Status: Break, Detail: cannotWrite},
+			"the files cannot be written and nothing was read", kill(leftUnwritable, noReadGiven, exitsOnOldData),
+			broke(exitBroke), exitUnsure, broke(exitBroke), exitUnsure,
 		},
+	})
+}
+
+func TestJudgePlacementWhenReadinessIsAGuess(t *testing.T) {
+	t.Parallel()
+
+	const lost = "the old image wrote 3 files to /data, the new one wrote none there"
+
+	broke := Check{Status: Break, Detail: lost}
+	unsure := Check{Status: Skip, Detail: lost + "; the -write command failed on the new image" + mayNotHaveStarted}
+	wroteNothing := func(seen *situation) { seen.newFacts.Volumes = nil }
+
+	expectGuesses(t, checkPlacement, []guessCase{
+		unsureWhenNewGuessed("the write command failed", all(wroteNothing, writeFailedAtFirst), broke, unsure),
+		sameFor("the write command succeeded", wroteNothing, broke),
+		sameFor("there is no -write", all(wroteNothing, func(seen *situation) {
+			seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
+		}), broke),
+		sameFor("the data went elsewhere", all(wroteNothing, writeFailedAtFirst, func(seen *situation) {
+			seen.newFacts.Strays = []Stray{{Path: "/var/db", Tally: wrote(2)}}
+		}), Check{Status: Break, Detail: lost + "; it wrote to /var/db (2 files, 10 B) instead, " +
+			"which is deleted with the container"}),
+		sameFor("the new image wrote there", writeFailedAtFirst,
+			Check{Status: OK, Detail: "both write to /data"}),
 	})
 }

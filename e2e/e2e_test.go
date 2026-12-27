@@ -85,6 +85,8 @@ func dockerfiles() map[string]string {
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
 		"warming":  base + "ENV WARMUP=6s\n",
 		"mute":     base + "ENV WARMUP=1h\n",
+		"wipes":    base + "ENV WIPE=1\n",
+		"renamed":  base + "ENV FILE=v2\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
@@ -537,7 +539,7 @@ func expectEach(t *testing.T, report compare.Report, names []string, status comp
 func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
 	const advice = "it may not have finished starting; add -ready to be sure"
 
-	names := []string{recreate, oldData, "health command"}
+	names := []string{placement, recreate, oldData, "health command"}
 
 	for _, test := range []struct {
 		image string
@@ -569,6 +571,36 @@ func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
 			}
 
 			expectEach(t, report, names, test.known, "")
+		})
+	}
+}
+
+func TestStillBlamesWhatAGuessDoesNotExplain(t *testing.T) {
+	for _, test := range []struct {
+		oldName, newName string
+		broken           []string
+		mentionedAs      string
+	}{
+		{"base", "wipes", []string{recreate, oldData}, "DATA LOST"},
+		{"base", "renamed", []string{oldData}, "does not see data written by the old one"},
+		{"stubborn", "fragile", []string{oldData}, "cannot keep the value"},
+	} {
+		t.Run(test.newName, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Ready, options.Settle = nil, 3*time.Second
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, name := range test.broken {
+				expectCheck(t, report, expected(name, compare.Break, ""))
+			}
+
+			if _, details := breaksIn(report); !strings.Contains(details, test.mentionedAs) {
+				t.Errorf("breaks = %q, want them to mention %q", details, test.mentionedAs)
+			}
 		})
 	}
 }
