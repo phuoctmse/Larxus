@@ -67,7 +67,7 @@ func healthy() situation {
 		oldFacts: healthyFacts(),
 		newFacts: healthyFacts(),
 		result:   upgrade{ran: true, read: answered("42")},
-		options:  Options{Volumes: []string{"/data"}, StopGrace: 10 * time.Second},
+		options:  Options{Volumes: []string{"/data"}, Ready: []string{"ping"}, StopGrace: 10 * time.Second},
 	}
 }
 
