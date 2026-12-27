@@ -382,3 +382,18 @@ code cannot show.
   refuses every `#` outside quotes there. Put such a word in quotes.
 - A `#` in a YAML block scalar is text for YAML, so the check accepts it. This
   includes shell comments in the `run: |` steps of a workflow. Review those.
+
+## Daily vulnerability scan
+
+- `vulnerabilities.yml` runs the `govulncheck` command of `ci.yml` once a day, so a
+  new finding shows up without a pull request. It cannot be a job of `ci.yml`: a
+  schedule there would start every other job too.
+- Its job is not called `govulncheck`, because the ruleset requires a check with
+  that name.
+- The version of `govulncheck` is in both files. Change it in both.
+- A finding makes the run fail. GitHub then tells the user who last changed the
+  `cron` line, or who last enabled the workflow again, if that user has
+  notifications for Actions turned on. Nobody else is told.
+- In a public repository, GitHub turns the schedule off after 60 days without
+  activity. The scan then stops without a failed run. Enable the workflow again on
+  the Actions tab.
