@@ -83,7 +83,7 @@ jobs:
         run: |
           Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
           Import-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0
-          Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 -EnableExit
+          ./scripts/analyze.ps1
 
   commits:
     if: github.event_name == 'pull_request'

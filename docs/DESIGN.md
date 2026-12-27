@@ -219,6 +219,20 @@ code cannot show.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole.
 
+## PowerShell check
+
+- `scripts/analyze.ps1` runs the rules of PSScriptAnalyzer one at a time. Version 1.25.0
+  runs all rules for a file in parallel, and they share objects of PowerShell that only
+  one thread may use.
+- The usual result was a crash of `PSUseCorrectCasing` with "Object reference not set to
+  an instance of an object" ([PSScriptAnalyzer #1708](https://github.com/PowerShell/PSScriptAnalyzer/issues/1708)).
+  Rarely a finding was missing or made up, and trying again cannot repair that.
+- The crash was reproduced on Linux with the versions of the runner. The logs of CI
+  have no stack trace, so that it is the same crash there is likely, not proven.
+- A rule that still crashes gets three tries. A finding is never tried again, and a rule
+  without a result fails the job. The script prints the stack trace.
+- The exit code is 1 and not the number of findings, because 256 of them would be 0.
+
 ## Docker API
 
 - The client covers only the calls momus needs, over a unix socket or, on
