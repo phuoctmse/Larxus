@@ -24,6 +24,10 @@ type Probe struct {
 	Output, Stdout, Stderr  string
 }
 
+func (p Probe) mayComeFromExit() bool {
+	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
+}
+
 func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
@@ -187,7 +191,7 @@ func (r *runner) inspectAfter(
 	ctx context.Context, id string, probeErr error, probes ...Probe,
 ) (engine.Container, error) {
 	look := r.docker.Inspect
-	if slices.ContainsFunc(probes, func(probe Probe) bool { return probe.CommandMissing }) {
+	if slices.ContainsFunc(probes, Probe.mayComeFromExit) {
 		look = r.inspectUntilExit
 	}
 
@@ -321,7 +325,7 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	case !state.Running:
 		return readiness{failure: r.exited(ctx, id, state)}, nil
 	case len(r.options.Ready) > 0:
-		return r.askReadyCommand(ctx, id)
+		return r.askReadyCommand(ctx, id, container.Config.Image)
 	case state.Health != nil:
 		return readiness{
 			ready:  state.Health.Status == "healthy",
@@ -332,33 +336,35 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	}
 }
 
-func (r *runner) askReadyCommand(ctx context.Context, id string) (readiness, error) {
-	result, err := r.docker.Exec(ctx, id, r.options.Ready)
+func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readiness, error) {
+	probe, err := r.probe(ctx, id, r.options.Ready)
 
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return readiness{}, ctx.Err()
 	case err != nil:
 		return readiness{detail: firstLine(err.Error())}, nil
-	case result.CommandMissing:
-		return r.explainMissing(ctx, id, result.Output)
+	case probe.CommandMissing:
+		return r.explainMissing(ctx, id, image, probe)
 	default:
-		return readiness{ready: result.Code == 0, detail: firstLine(result.Output)}, nil
+		return readiness{ready: probe.OK, detail: firstLine(probe.Output)}, nil
 	}
 }
 
-func (r *runner) explainMissing(ctx context.Context, id, output string) (readiness, error) {
-	container, err := r.inspectUntilExit(ctx, id)
+func (r *runner) explainMissing(ctx context.Context, id, image string, probe Probe) (readiness, error) {
+	if probe.mayComeFromExit() {
+		container, err := r.inspectUntilExit(ctx, id)
+		if err != nil {
+			return readiness{}, err
+		}
 
-	switch {
-	case err != nil:
-		return readiness{}, err
-	case !container.State.Running:
-		return readiness{failure: r.exited(ctx, id, container.State)}, nil
-	default:
-		return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
-			container.Config.Image, firstLine(output))
+		if !container.State.Running {
+			return readiness{failure: r.exited(ctx, id, container.State)}, nil
+		}
 	}
+
+	return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
+		image, firstLine(probe.Output))
 }
 
 func (r *runner) logTail(ctx context.Context, id string) string {

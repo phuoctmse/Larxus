@@ -19,20 +19,20 @@ import (
 const (
 	lastWords   = "wrong volume"
 	exitedAsked = "exited with code 3; last log lines:\n" + lastWords
+	processGone = "exec failed: namespace path: lstat /proc/4242/ns/ipc: no such file or directory"
+	notFound    = "unable to start container process: exec: executable file not found in $PATH"
 )
 
 type leavingDocker struct {
 	dyingDocker
 
 	during    string
+	answer    string
 	lateLooks int
 	leaving   bool
 }
 
 func (f *leavingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
-	const processGone = `{"message":"OCI runtime exec failed: exec failed: unable to create new parent process: ` +
-		`namespace path: lstat /proc/4242/ns/ipc: no such file or directory"}`
-
 	id := path.Base(path.Dir(req.URL.Path))
 
 	switch path.Base(req.URL.Path) {
@@ -52,7 +52,7 @@ func (f *leavingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	case "start":
 		if id == f.dies+"."+f.during {
 			f.leave()
-			http.Error(res, processGone, http.StatusBadRequest)
+			http.Error(res, `{"message":"`+f.answer+`"}`, http.StatusBadRequest)
 
 			return
 		}
@@ -113,10 +113,10 @@ func alsoSeenLate(cases []exitCase) []exitCase {
 	return append(cases, late...)
 }
 
-func (test exitCase) serve(t *testing.T) string {
+func (test exitCase) serve(t *testing.T, answer string) string {
 	t.Helper()
 
-	docker := &leavingDocker{during: test.during, lateLooks: test.lateLooks}
+	docker := &leavingDocker{during: test.during, answer: answer, lateLooks: test.lateLooks}
 	docker.dies, docker.created = test.dies, map[string]int{}
 
 	return serveAsDocker(t, docker)
@@ -160,7 +160,7 @@ func TestNewImageExitsWhileACommandIsAsked(t *testing.T) {
 		{dies: "new-3", during: "ping", check: checkOldData, detail: onOldData + exitedAsked},
 		{dies: "new-3", during: "get", check: checkOldData, detail: onOldData + wasReady + exitedAsked},
 	}) {
-		t.Setenv("DOCKER_HOST", test.serve(t))
+		t.Setenv("DOCKER_HOST", test.serve(t, processGone))
 		startRun(t, &all, func(report Report, err error) {
 			if err != nil {
 				t.Errorf("%s: %v", test, err)
@@ -185,11 +185,53 @@ func TestOldImageExitsWhileACommandIsAsked(t *testing.T) {
 		{dies: "old-1", during: "get"},
 		{dies: "old-1", during: "check"},
 	}) {
-		t.Setenv("DOCKER_HOST", test.serve(t))
+		t.Setenv("DOCKER_HOST", test.serve(t, processGone))
 		startRun(t, &all, func(_ Report, err error) {
 			if _, ok := errors.AsType[*BaselineError](err); !ok || !strings.Contains(err.Error(), exitedAsked) {
 				t.Errorf("%s: err = %v, want a baseline error with the log", test, err)
 			}
+		})
+	}
+}
+
+func TestMissingReadyCommandInAnImageThatExits(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+
+	var all sync.WaitGroup
+	defer all.Wait()
+
+	for _, test := range alsoSeenLate([]exitCase{
+		{dies: "old-1", during: "ping"},
+		{dies: "new-1", during: "ping"},
+	}) {
+		t.Setenv("DOCKER_HOST", test.serve(t, notFound))
+		startRun(t, &all, func(report Report, err error) {
+			if _, ok := errors.AsType[*BaselineError](err); ok || err == nil ||
+				!strings.Contains(err.Error(), "the -ready command is not in ") {
+				t.Errorf("%s: err = %v in %+v, want a missing command", test, err, report.Checks)
+			}
+		})
+	}
+}
+
+func TestMissingCommandDoesNotProlongTheRun(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+
+	var all sync.WaitGroup
+	defer all.Wait()
+
+	for _, during := range []string{"set", "get", "check"} {
+		test := exitCase{dies: "new-1", during: during, lateLooks: 1}
+
+		t.Setenv("DOCKER_HOST", test.serve(t, notFound))
+		startRun(t, &all, func(report Report, err error) {
+			if err != nil {
+				t.Errorf("%s: %v", test, err)
+
+				return
+			}
+
+			expectCheck(t, report.Checks, checkStart, judgeCase{name: test.String(), want: OK, detail: "both start"})
 		})
 	}
 }
