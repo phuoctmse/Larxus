@@ -363,6 +363,17 @@ code cannot show.
 - The images are removed by name and with `--force`, which accepts names that
   do not exist. So it also works when a build failed halfway.
 
+## CI
+
+- `commits` has its own workflow, because only that job reads the title of a pull
+  request. An edited title or description then starts nothing else.
+- A new `ci` run for a pull request cancels the older one. A push to `master` has no
+  pull request number, so its group is its own run ID and nothing cancels it.
+- macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
+  the matrix, so a skipped matrix job would not report the name that the ruleset
+  requires. A skipped plain job reports its name, and counts as passed.
+- macOS is skipped on pull requests only while the repository is private.
+
 ## Comment check
 
 - `tools/nocomments` uses `go/parser` for Go. The other file types have small
