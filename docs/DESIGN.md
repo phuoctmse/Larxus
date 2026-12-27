@@ -109,22 +109,36 @@ code cannot show.
 
 ## Ports
 
-- Open ports are in `/proc/net/tcp`, which shows the network of the process that
-  reads it. The host's `/proc` is out of reach when Docker runs in a VM, and the
-  image may have no program to read a file. So momus starts a second container in
-  the network of the first one, with its own small program.
+- Open ports are in `/proc/net/tcp` and `/proc/net/udp`, and in `tcp6` and `udp6` for
+  IPv6. They show the network of the process that reads them. The host's `/proc` is
+  out of reach when Docker runs in a VM, and the image may have no program to read a
+  file. So momus starts a second container in the network of the first one, with its
+  own small program.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
 - The program runs as nobody, without capabilities, and gets no mounts.
-- It is about 270 bytes of machine code, written in assembly in
+- It is about 350 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
   architecture. The built files are committed because `go install` runs no
   assembler; CI builds them again and compares.
-- It stops with an error when `/proc/net/tcp` cannot be read. `tcp6` may be
-  missing, when IPv6 is off.
-- No table, an error, another architecture or more sockets than fit in the output
-  limit mean that the ports are unknown. The check is then skipped.
+- It stops with an error when `/proc/net/tcp` or `/proc/net/udp` cannot be read.
+  `tcp6` and `udp6` may be missing, when IPv6 is off.
+- It prints a line `udp` between the TCP and the UDP tables. The same state number means
+  something else in each, and their header lines hardly differ.
+- UDP has no state for listening. A socket that is bound and has no fixed peer has
+  state `07` and can get data from anyone, so it counts as a listener. One that is
+  connected has state `01` and does not count. Most DNS clients connect, or use a
+  port from 32768 up.
+- The accepted limits of that: a client that asks from a random port below 32768
+  without connecting looks like a listener, as some DNS servers do when they ask
+  another one. It can give a false break, because the new image does not have the same
+  port open at that moment. The network is off by default, which makes that rarer. A
+  server that connects its UDP socket to one peer is not seen.
+- Ports have their protocol in the report, because `53/tcp` and `53/udp` can close on
+  their own.
+- No TCP or no UDP table, an error, another architecture or more sockets than fit in the
+  output limit mean that the ports are unknown. The check is then skipped.
 - The log driver is always `json-file`, because some others cannot be read back.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
@@ -258,6 +272,9 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
+  `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
+  32768 up.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to

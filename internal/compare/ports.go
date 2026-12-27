@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	socketStateListen  = "0A"
+	tcpListen          = "0A"
+	udpUnconnected     = "07"
 	socketStateField   = 3
 	ipv4HexLen         = 8
 	ipv6Loopback       = "00000000000000000000000001000000"
@@ -42,21 +43,26 @@ func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *
 	return nil
 }
 
-func listeningPorts(sockets string) []string {
+func listeningPorts(tables engine.SocketTables) []string {
 	ports := map[string]bool{}
 
-	for line := range strings.Lines(sockets) {
-		if port, ok := reachablePort(line); ok {
-			ports[port] = true
+	for _, table := range []struct{ sockets, state, protocol string }{
+		{tables.TCP, tcpListen, "/tcp"},
+		{tables.UDP, udpUnconnected, "/udp"},
+	} {
+		for line := range strings.Lines(table.sockets) {
+			if port, ok := reachablePort(line, table.state); ok {
+				ports[port+table.protocol] = true
+			}
 		}
 	}
 
 	return slices.Sorted(maps.Keys(ports))
 }
 
-func reachablePort(socketLine string) (string, bool) {
+func reachablePort(socketLine, state string) (string, bool) {
 	fields := strings.Fields(socketLine)
-	if len(fields) <= socketStateField || fields[socketStateField] != socketStateListen {
+	if len(fields) <= socketStateField || fields[socketStateField] != state {
 		return "", false
 	}
 

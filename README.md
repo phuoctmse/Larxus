@@ -30,7 +30,7 @@ BREAK  old data        on data written by the old image, the new image exited wi
                        ...
                        2026-12-26T12:14:10.562586Z 1 [ERROR] [MY-014060] [Server] Invalid MySQL server upgrade: Cannot upgrade from 80413 to 261000. ...
 ...
-ok     ports           both listen on 3306
+ok     ports           both listen on 3306/tcp
 ok     user            both run as uid 999
 ok     shutdown        both stop on their own with exit code 0
 
@@ -99,7 +99,7 @@ example, the old image itself does not start).
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
-| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image |
+| ports | a TCP or UDP port that was reachable is closed or loopback-only | an amd64 or arm64 image |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | |
 
@@ -153,16 +153,18 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
 - `ports` is skipped for images that are neither amd64 nor arm64.
+- `ports` leaves out ports from 32768 up. A program that asks over UDP from a random
+  port below that looks like a server, and can cause a false break.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
 
 ## What it has been tested on
 
-- Twenty-five small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-eight small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read,
+  that all may read, three with UDP ports,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

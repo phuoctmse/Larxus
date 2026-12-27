@@ -80,6 +80,9 @@ func dockerfiles() map[string]string {
 		"drops":    base + "ENV DROP=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
+		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
+		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
+		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
@@ -339,6 +342,37 @@ func TestFindsAMissingLine(t *testing.T) {
 	options.Write = []string{app, "put", "first\nsecond\nthird"}
 
 	checkBreaks(t, options, []string{oldData}, "missing: third")
+}
+
+func TestComparesUDPPorts(t *testing.T) {
+	closed := compare.Check{
+		Name: "ports", Status: compare.Break, Detail: "the new image no longer listens on 5353/udp",
+	}
+
+	for _, test := range []struct {
+		oldName, newName string
+		want             compare.Check
+	}{
+		{"udp", "base", closed},
+		{"udp", "hidden", closed},
+		{"udp", "udp", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 5353/udp, 8080/tcp"}},
+		{"udp", "udp6", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 5353/udp, 8080/tcp"}},
+		{"base", "hidden", compare.Check{Name: "ports", Status: compare.OK, Detail: "both listen on 8080/tcp"}},
+	} {
+		t.Run(test.oldName+" to "+test.newName, func(t *testing.T) {
+			report, err := runMomus(t, compareOptions(test.oldName, test.newName))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := slices.DeleteFunc(report.Checks, func(check compare.Check) bool {
+				return check.Name != test.want.Name && check.Status == compare.OK
+			})
+			if !slices.Equal(got, []compare.Check{test.want}) {
+				t.Errorf("got %+v, want only %+v and the rest ok", got, test.want)
+			}
+		})
+	}
 }
 
 func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {

@@ -146,6 +146,29 @@ func prepare(folder string) error {
 	return nil
 }
 
+func receive(connection net.PacketConn) {
+	for {
+		if _, _, err := connection.ReadFrom(nil); err != nil {
+			return
+		}
+	}
+}
+
+func listenUDP(ctx context.Context) error {
+	for place := range strings.FieldsSeq(os.Getenv("LISTEN_UDP")) {
+		network, address, _ := strings.Cut(place, "/")
+
+		connection, err := (&net.ListenConfig{}).ListenPacket(ctx, network, address)
+		if err != nil {
+			return err
+		}
+
+		go receive(connection)
+	}
+
+	return nil
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -160,6 +183,10 @@ func serve(ctx context.Context, folder string) error {
 	}
 
 	if err := prepare(folder); err != nil {
+		return err
+	}
+
+	if err := listenUDP(ctx); err != nil {
 		return err
 	}
 

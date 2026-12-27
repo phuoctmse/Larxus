@@ -107,12 +107,12 @@ func TestReachablePort(t *testing.T) {
 		"0000000000000000FFFF00000100007F:1538": "",
 		randomlyAssigned:                        "",
 	} {
-		if got, _ := reachablePort("0: " + address + " 00000000:0000 0A"); got != want {
+		if got, _ := reachablePort("0: "+address+" 00000000:0000 0A", tcpListen); got != want {
 			t.Errorf("%s: got %q, want %q", address, got, want)
 		}
 	}
 
-	if _, ok := reachablePort("0: 00000000:1538 00000000:0000 01"); ok {
+	if _, ok := reachablePort("0: 00000000:1538 00000000:0000 01", tcpListen); ok {
 		t.Error("an established connection is not a listener")
 	}
 }

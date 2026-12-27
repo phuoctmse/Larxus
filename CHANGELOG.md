@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `ports` names the protocol of each port, such as `8080/tcp`.
 - `-write` runs two more times on the new image: on its own data after the
   container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
@@ -38,6 +39,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
+- `ports` also compares UDP ports. When the new image no longer listened on one, the
+  check was ok.
 
 ## [0.1.0] - 2026-12-26
 
