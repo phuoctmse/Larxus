@@ -174,6 +174,25 @@ func TestJudgeWithoutTheFilesAtReady(t *testing.T) {
 			seen.result.read = answeredWithWarning(seen.oldFacts.Read.Stdout, "this value is old")
 			seen.options.FailOnWarning = true
 		}), Break, "this value is old"},
+		{"another answer on standard error alone", unlisted(func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("value 42"), onlyWarned("value 42")
+			seen.result.read = onlyWarned("insecure")
+		}), Note, "missing: value 42"},
+		{"another answer on standard error alone, with -fail-on-warning", unlisted(func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("value 42"), onlyWarned("value 42")
+			seen.result.read = onlyWarned("insecure")
+			seen.options.FailOnWarning = true
+		}), Break, "missing: value 42"},
+		{"another answer on standard error alone, without -write", unlisted(func(seen *situation) {
+			seen.oldFacts.Write = Probe{}
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("value 42"), onlyWarned("value 42")
+			seen.result.read = onlyWarned("insecure")
+			seen.options.FailOnWarning = true
+		}), Skip, "missing: value 42; " + unknown},
+		{"no answer where the old one was on standard error", unlisted(func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("value 42"), onlyWarned("value 42")
+			seen.result.read = answered("")
+		}), Break, "does not see data written by the old one"},
 		{"runs as root", unlisted(func(seen *situation) {
 			seen.newFacts.UIDs = []string{"0"}
 		}), OK, "reads data written by the old one"},

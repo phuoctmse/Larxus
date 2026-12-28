@@ -32,7 +32,7 @@ func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *
 	defer r.removeContainer(ctx, name)
 
 	sockets, err := r.docker.Sockets(ctx, engine.SocketQuery{
-		Name: name, Image: side.image, Architecture: side.architecture, Container: id,
+		Name: name, Image: side.id, Architecture: side.architecture, Container: id,
 	})
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -138,7 +138,7 @@ func (r *runner) startAgain(ctx context.Context, side subject) (Facts, error) {
 		return facts, err
 	}
 
-	id, err := r.create(ctx, name, side.image, side.volumes)
+	id, err := r.create(ctx, name, side.id, side.volumes)
 	if err != nil {
 		return facts, err
 	}

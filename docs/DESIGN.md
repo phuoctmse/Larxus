@@ -56,6 +56,25 @@ code cannot show.
 - If the old image itself does not work, there is nothing to compare with. larxus
   then stops with a `BaselineError`.
 
+## Which images and versions were used
+
+- A tag can move during a run. larxus looks up each image once and creates every
+  container from the ID it got, so the reported ID is the one that ran. Messages
+  still use the name that was typed.
+- Docker's containerd image store lists a digest for every image, also for one that
+  was only built here. That digest is the image's own ID. larxus reports it only when
+  Docker says that the image was pulled from that repository or pushed to it.
+- Docker says so from API version 1.53 on. With an older one that uses this store,
+  the digest is left out. The ID is then the same hash, so only the name of the
+  repository is lost.
+- When an image is in several repositories, the digest is of the one that was typed,
+  or else of the first one.
+- When Docker does not tell its version, the report says so, and the run goes on.
+  The version changes no check.
+- What is not known is left out of `-json`.
+- The text shows 12 digits of a hash, as Docker does. `...` after a digest says that
+  it is cut, because Docker cannot pull by such a short one.
+
 ## Limits
 
 - `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.
@@ -218,10 +237,45 @@ code cannot show.
   because that is the volume that keeps or loses it.
 - Docker's change list names every folder above a change. larxus keeps the top
   of each new tree and the files that were modified in place.
+- A folder of the image that is listed as changed, with nothing listed below it, only
+  has another mode, owner or time. Its files come from the image, so it adds nothing to
+  the counts and the report does not name it. The archive says whether the place is a
+  folder. A new folder counts with all that is in it.
 - When three or more things were written in one folder, the folder is reported
   once.
 - Some places are expected to be thrown away and are ignored, such as `/tmp`,
   `/run`, `/var/cache` and `/var/log`.
+- One small file in the volume, such as a lock, says nothing about where the data
+  is. So `data placement` also compares sizes. Data moved out of a volume, a break,
+  when all of this holds:
+  - The new image keeps less than half of what the old one kept in that volume, and
+    at least 1 MB is missing.
+  - Outside the volumes, the new image writes at least half as much more as is
+    missing. This compares the totals of both images, not each place: a folder with a
+    version or a random name in it is a new place, but holds nothing more.
+- What another volume under test gained is taken off what is missing, because data
+  that moved between two volumes is still kept.
+- A known place that grew by at least 1 MB, to at least twice its size, without data
+  missing from a volume is a note. When the old image wrote nothing to any volume, the
+  advice to name the right folder with `-v` matters more, and the check stays a skip.
+- Half is generous on purpose. Versions preallocate files and rotate logs
+  differently, so sizes alone prove little, and a false break costs trust. Two things
+  must happen at once: the volume shrinks and another place grows. Under 1 MB, an
+  empty database cannot be told from a few settings.
+- The accepted limit of that: moved data is missed when it is under 1 MB, as with an
+  image that has little data yet, when more than half stays in the volume, for
+  example a large preallocated log, or when it is compressed to less than half.
+  It is also missed when the new image drops as much other data outside at the same
+  time, or when another volume under test happens to grow by as much. `-write` and
+  `-read` find those in `recreate`.
+- With a database whose logs are preallocated, the data itself can move out while more
+  than half stays in the volume: with `mysql:8.4`, 102.8 of 195.5 MB stayed, and
+  `recreate` finds it with `-write` and `-read`.
+- A harmless change can still trip it: an image that preallocates much less in the
+  volume and also unpacks programs, or changes the owner of large files, outside it.
+  A file that was only changed in place counts with its whole size. A recursive change
+  of the mode (`chmod -R`) counts in the same way, because Docker then lists every file.
+  neo4j does both when it starts.
 
 ## Ports
 
@@ -360,6 +414,13 @@ code cannot show.
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- When the two answers of the new image differ, `recreate` is a break. It says
+  `DATA LOST` when the command fails or a line that was read is gone. When every line is
+  still there and there are more, or nothing was on standard output at first and other
+  lines come afterwards, it says what changed instead. A line that changes by itself,
+  such as a time, cannot be told from a lost value and says `DATA LOST`. A new image
+  that prints only on standard error is still a break when its two reads differ, which
+  is a known limit.
 - Without `-write`, two empty answers prove nothing: there may never have been data to
   lose. `recreate` and `old data` are then skipped. This comes after every break, so a
   new image that fails, or cannot start on or write to the old data, is still found.
@@ -367,8 +428,31 @@ code cannot show.
   usual. With `-write`, two empty answers are not skipped.
 - Only standard output counts as something there. Clients such as `mysql` and
   `redis-cli` print a warning about a password on the command line on standard error,
-  also when they find nothing. When the two images differ on standard error, that is
-  still judged as usual, and can be a false break of `old data`.
+  also when they find nothing.
+- When neither image prints on standard output, standard error that differs is no
+  break, because it may well be only a warning. With `-write` it is a note, without it
+  a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
+  that are missing, so that the loss of an answer is never silent. A new image that
+  prints nothing at all where the old one printed something is still a break: the
+  whole answer is gone.
+- Missing lines are named up to four, then counted, and a line is cut after 100
+  characters, to keep the report readable. A line is masked before it is cut, because
+  the masker cannot find a part of a secret.
+- Two accepted limits of that. A real answer that exists only on standard error and
+  changes is only a note without `-fail-on-warning`. A warning that disappears, so that
+  nothing is printed, is still a break.
+- So without `-fail-on-warning`, when the old answer is only on standard error, a lost
+  line is only a note with `-write`, with exit code 0, and `-require 'old data'` accepts
+  a note. The report names the lost line.
+- With the flag, such a lost line makes the note of `old data` a break, also when the
+  new image prints no new line: the flag is asked for to not miss what standard error
+  says. A line that only comes less often counts as lost, and so does a warning that is
+  gone while something else is still printed. Without `-write` the check stays skipped,
+  and `recreate` does not change.
+- Two accepted limits of that. A lost empty line counts as lost, while the rule for new
+  lines ignores empty ones. A line that depends on the moment, such as `loading` or a
+  number of retries, can be a false break for the same image, when both reads of the old
+  image print it and the read on the old data does not.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
@@ -387,12 +471,14 @@ code cannot show.
   without it.
 - The note only says that standard error differs from what the old image printed at
   its first `-read`. That is too weak for a break. So with the flag the lines are
-  compared, and only one that the old image never printed is a break, which then names
-  that line. Otherwise the note stays as it is.
+  compared, and one that the old image never printed is a break, which then names that
+  line. So is a lost line of an answer on standard error alone. Otherwise the note stays
+  as it is.
 - Both answers of the old image count, the first and the one after its container was
   recreated: some images say that they recovered whenever they start on existing data.
-  The order of the lines, white space around them and how often a line comes do not
-  matter. A warning with a time or an ID in it is another line each time, so it is new.
+  For what is new, the order of the lines, white space around them and how often a line
+  comes do not matter. A warning with a time or an ID in it is another line each time,
+  so it is new.
 - Standard output and standard error share the 64 KiB that the client keeps of an
   answer. A warning after a longer list is not seen, by the note or by the flag. One
   that was cut off only on the old image looks new. A `-read` that prints less avoids
@@ -425,7 +511,7 @@ code cannot show.
 - Empty lines do count, because an empty value may be one. An empty line at either
   end of the answer is trimmed, so moving it there or away is still a break.
 - On the old data, a line that is missing or a line too many is a break. The report
-  names a line that is missing, because the first line of the answer rarely shows
+  names the lines that are missing, because the first line of the answer rarely shows
   what is wrong. When the old image printed nothing, any output is a break too.
 - The client keeps 64 KiB of an answer, and the rest is cut off before the lines are
   compared. So for a longer answer, another order can still be a break. It then
@@ -520,6 +606,11 @@ code cannot show.
   ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
 - Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
   and no command should be starting in the container when it is killed.
+- `leaks` and `leaks2` keep one small file in the volume and write 3 MB outside, where
+  `large` and `large2` write only a small file. With `leaks` both write to the same new
+  folder. With `leaks2` the folder is in the image and the file names differ.
+- `touches` changes only the mode of a folder that holds a file of the image, and
+  writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.

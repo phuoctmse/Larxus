@@ -166,7 +166,7 @@ func TestExtraRunSeesALateExit(t *testing.T) {
 
 	run := &runner{docker: client, options: Options{Read: []string{"get"}, Timeout: time.Minute}}
 
-	failure, err := run.runFor(t.Context(), "old", 0)
+	failure, err := run.runFor(t.Context(), subject{image: "old", id: "old"}, 0)
 	if want := "became ready, then " + exitedAsked; err != nil || failure != want {
 		t.Errorf("failure = %q, %v, want %q", failure, err, want)
 	}
@@ -183,7 +183,7 @@ func TestExtraRunGetsTheHostname(t *testing.T) {
 
 	run := &runner{docker: client, options: Options{Hostname: "db1", Timeout: time.Minute}}
 
-	failure, err := run.runFor(t.Context(), "old", 0)
+	failure, err := run.runFor(t.Context(), subject{image: "old", id: "old"}, 0)
 	if err != nil || failure != "" || len(fake.created) != 1 || fake.created[0].Hostname != "db1" {
 		t.Errorf("created %+v, failure = %q, %v, want one container with the host name", fake.created, failure, err)
 	}

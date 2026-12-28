@@ -25,6 +25,7 @@ const (
 	changeableByAll = 0o666
 	writableByAll   = 0o777
 	hungryMemory    = 128 << 20
+	largeFile       = 3 << 20
 	pollInterval    = 10 * time.Millisecond
 
 	firstChangingPort = 6000
@@ -177,7 +178,24 @@ func writeOutsideData() error {
 		return nil
 	}
 
-	return os.WriteFile(file, nil, ownerOnly)
+	return storeBelowNewFolder(file, nil)
+}
+
+func writeLargeFile() error {
+	file := os.Getenv("LARGE")
+	if file == "" {
+		return nil
+	}
+
+	return storeBelowNewFolder(file, make([]byte, largeFile))
+}
+
+func storeBelowNewFolder(file string, content []byte) error {
+	if err := os.MkdirAll(filepath.Dir(file), ownFolder); err != nil {
+		return err
+	}
+
+	return os.WriteFile(file, content, ownerOnly)
 }
 
 func failOnceStored(file string) error {
@@ -221,6 +239,12 @@ func prepare(folder string) error {
 
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
+			return err
+		}
+	}
+
+	if place := os.Getenv("CHMOD"); place != "" {
+		if err := os.Chmod(place, writableByAll); err != nil {
 			return err
 		}
 	}
@@ -283,7 +307,7 @@ func serve(ctx context.Context, folder string) error {
 		runtime.KeepAlive(bytes.Repeat([]byte{1}, hungryMemory))
 	}
 
-	if err := writeOutsideData(); err != nil {
+	if err := errors.Join(writeOutsideData(), writeLargeFile()); err != nil {
 		return err
 	}
 

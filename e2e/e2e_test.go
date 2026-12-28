@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,6 +83,11 @@ func dockerfiles() map[string]string {
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
+		"large":    base + "ENV LARGE=/data/db ALSO_WRITE=/other/app/cache\n",
+		"leaks":    base + "ENV LARGE=/other/app/db ALSO_WRITE=/other/app/cache\n",
+		"large2":   base + "ENV LARGE=/data/db ALSO_WRITE=/other/cache\n",
+		"touches":  base + "COPY --chown=1000:1000 empty /tools\nCOPY app /tools/app\nENV CHMOD=/tools\n",
+		"leaks2":   base + "ENV LARGE=/other/db ALSO_WRITE=/other/index\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
 		"warns":    base + "ENV WARN=\"this value is old\"\n",
@@ -296,6 +302,66 @@ func TestFileWrittenBeforeReadyIsNoBreak(t *testing.T) {
 	checkBreaks(t, options, nil, "")
 }
 
+func TestReportsTheImagesThatRan(t *testing.T) {
+	ids := map[string]string{"base": imageID(t, "base"), "rebuilt": imageID(t, "rebuilt")}
+	moving := imageRef("moving")
+
+	t.Cleanup(func() { docker(context.WithoutCancel(t.Context()), t, "image", "rm", moving) })
+	docker(t.Context(), t, "tag", ids["rebuilt"], moving)
+
+	options := compareOptions("base", "moving")
+
+	var once sync.Once
+
+	report, err := compare.Run(t.Context(), connect(t), options, func(format string, args ...any) {
+		t.Logf(format, args...)
+		once.Do(func() { docker(t.Context(), t, "tag", imageRef("crash"), moving) })
+	})
+
+	checkNothingLeft(t)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (compare.Image{ID: ids["base"]}); report.OldImage != want {
+		t.Errorf("old image = %+v, want %+v", report.OldImage, want)
+	}
+
+	if want := (compare.Image{ID: ids["rebuilt"]}); report.NewImage != want {
+		t.Errorf("new image = %+v, want %+v", report.NewImage, want)
+	}
+
+	if imageID(t, "moving") == ids["rebuilt"] {
+		t.Error("the tag did not move, so this proves nothing")
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+
+	if want := docker(t.Context(), t, "version", "--format", "{{.Server.Version}}"); report.DockerVersion != want {
+		t.Errorf("Docker = %q, want %q", report.DockerVersion, want)
+	}
+}
+
+func imageID(t *testing.T, name string) string {
+	t.Helper()
+
+	return docker(t.Context(), t, "image", "inspect", "--format", "{{.Id}}", imageRef(name))
+}
+
+func docker(ctx context.Context, t *testing.T, args ...string) string {
+	t.Helper()
+
+	output, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	if err != nil {
+		t.Errorf("docker %v: %v\n%s", args, err, output)
+	}
+
+	return strings.TrimSpace(string(output))
+}
+
 func TestVolumeInsideAnAnonymousOneIsAllOK(t *testing.T) {
 	report, err := runLarxus(t, compareOptions("nested", "around"))
 	if err != nil {
@@ -418,6 +484,28 @@ func TestWarningsOfTheOldImageAreNotNew(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOtherWarningsWithoutAnAnswerAreNoBreak(t *testing.T) {
+	options := compareOptions("alarmed", "warns")
+	options.Write = []string{app, "put", ""}
+
+	report, err := runLarxus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const missing = "this line of the old answer is missing: this disk is full"
+
+	if breaks, _ := breaksIn(report); len(breaks) > 0 || !strings.Contains(fmt.Sprint(report), missing) {
+		t.Errorf("breaks = %q, want none and %q\n%+v", breaks, missing, report.Checks)
+	}
+
+	options.FailOnWarning = true
+	checkBreaks(t, options, []string{oldData}, missing)
+
+	options.Old, options.New = options.New, options.Old
+	checkBreaks(t, options, []string{oldData}, "on standard error it also prints: this disk is full")
 }
 
 func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
@@ -674,6 +762,25 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 	}
 }
 
+func TestFindsDataThatLeftASmallFileInTheVolume(t *testing.T) {
+	for _, test := range []struct {
+		oldImage, newImage string
+		want               []string
+		mentionedAs        string
+	}{
+		{"large", "large", nil, ""},
+		{"large", "leaks", []string{placement}, "it wrote to /other/app (2 files, 3.0 MB"},
+		{"large2", "leaks2", []string{placement}, "it wrote to /other/db (1 files, 3.0 MB)"},
+	} {
+		t.Run(test.newImage, func(t *testing.T) {
+			options := compareOptions(test.oldImage, test.newImage)
+			options.Write, options.Read = nil, nil
+
+			checkBreaks(t, options, test.want, test.mentionedAs)
+		})
+	}
+}
+
 func expectCheck(t *testing.T, report compare.Report, want compare.Check) {
 	t.Helper()
 
@@ -738,6 +845,20 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 				expectCheck(t, report, want)
 			}
 		})
+	}
+}
+
+func TestAFolderWithAnotherModeIsNotMovedData(t *testing.T) {
+	options := compareOptions("large", "touches")
+	options.Write, options.Read = nil, nil
+
+	report, err := runLarxus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := report.Checks[1]; got.Status != compare.OK {
+		t.Errorf("got %+v, want ok: only the mode of /tools changed", got)
 	}
 }
 

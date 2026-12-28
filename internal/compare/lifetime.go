@@ -13,7 +13,7 @@ func (r *runner) lifetime(ctx context.Context, id string) (time.Duration, error)
 	return container.State.Lifetime(), err
 }
 
-func (r *runner) outlast(ctx context.Context, oldImage string, seen *observations) error {
+func (r *runner) outlast(ctx context.Context, side subject, seen *observations) error {
 	oldFacts, newFacts := &seen.oldImage, seen.newImage
 	needed := newFacts.Lived + extraLife
 
@@ -23,7 +23,7 @@ func (r *runner) outlast(ctx context.Context, oldImage string, seen *observation
 
 	r.logf("old: running it once more, to see if it lasts longer than the new one")
 
-	failure, err := r.runFor(ctx, oldImage, needed)
+	failure, err := r.runFor(ctx, side, needed)
 	if failure != "" {
 		oldFacts.Started, oldFacts.StartError = false, failure
 	}
@@ -31,16 +31,16 @@ func (r *runner) outlast(ctx context.Context, oldImage string, seen *observation
 	return err
 }
 
-func (r *runner) runFor(ctx context.Context, image string, duration time.Duration) (string, error) {
+func (r *runner) runFor(ctx context.Context, side subject, duration time.Duration) (string, error) {
 	name := "larxus-" + r.runID + "-old-longer"
 	defer r.removeContainer(ctx, name)
 
-	id, err := r.create(ctx, name, image, nil)
+	id, err := r.create(ctx, name, side.id, nil)
 	if err != nil {
 		return "", err
 	}
 
-	start, err := r.startUntilReady(ctx, id)
+	start, err := r.startUntilReady(ctx, id, side.image)
 	if err != nil {
 		return "", err
 	}
