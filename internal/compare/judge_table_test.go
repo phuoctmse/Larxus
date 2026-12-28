@@ -1155,6 +1155,10 @@ func lostCases() []lostCase {
 		notRead  = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
 		gone     = " on standard error; this line of the old answer is missing: 42"
 		less     = "it prints this line of the old answer less often, 1 instead of 2 times: 42"
+
+		more = "on data written by the old image, -read prints nothing on standard output; " +
+			"on standard error it also prints: w1"
+		reordered = reads + ", but prints its lines in another order"
 	)
 
 	answer := "warning\n42"
@@ -1177,6 +1181,8 @@ func lostCases() []lostCase {
 			notRead + "; " + less,
 		},
 		{"the same answer", answer, answer, OK, OK, reads, reads, notRead},
+		{"a line comes more often", "w1", strings.Repeat("w1\n", 2), Note, Note, more, more, notRead},
+		{"the lines in another order", "w1\nw2", "w2\nw1", Note, Note, reordered, reordered, notRead},
 	}
 }
 

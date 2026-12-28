@@ -359,6 +359,10 @@ code cannot show.
   says. A line that only comes less often counts as lost, and so does a warning that is
   gone while something else is still printed. Without `-write` the check stays skipped,
   and `recreate` does not change.
+- Two accepted limits of that. A lost empty line counts as lost, while the rule for new
+  lines ignores empty ones. A line that depends on the moment, such as `loading` or a
+  number of retries, can be a false break for the same image, when both reads of the old
+  image print it and the read on the old data does not.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
@@ -383,7 +387,8 @@ code cannot show.
 - Both answers of the old image count, the first and the one after its container was
   recreated: some images say that they recovered whenever they start on existing data.
   For what is new, the order of the lines, white space around them and how often a line
-  comes do not matter. A warning with a time or an ID in it is another line each time, so it is new.
+  comes do not matter. A warning with a time or an ID in it is another line each time,
+  so it is new.
 - Standard output and standard error share the 64 KiB that the client keeps of an
   answer. A warning after a longer list is not seen, by the note or by the flag. One
   that was cut off only on the old image looks new. A `-read` that prints less avoids

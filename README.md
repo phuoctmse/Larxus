@@ -225,7 +225,9 @@ is a note too. With `-fail-on-warning` it is a break of `old data`, with exit co
 if a line of them is new: the old image printed it neither at first nor after its
 container was recreated. Warnings are what the command prints on standard error. When
 the old image prints nothing on standard output, a line of its standard error that is
-missing on the old data is a break with the flag too.
+missing on the old data is a break with the flag too, and a line that only comes less
+often counts as missing. When `-read` prints nothing on standard output, the flag needs
+`-write`: without it the check stays skipped.
 
 ```sh
 larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
