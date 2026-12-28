@@ -11,7 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
   `newImage`.
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
-  printed a break of `old data`, with exit code 1. Without it, it stays a note.
+  printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
+  the same for a lost line of an answer on standard error alone.
 - `-hostname` sets the host name of every container of both images, for images that
   store their data under it. `recreate` and `old data` were always skipped for them;
   the skip now names the flag.
@@ -70,6 +71,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no `-write` and `-read` prints nothing on standard output on both images. They were
   ok before, although no data was checked. `old data` still says when the new image was
   killed on the old data.
+- When `-read` prints nothing on standard output on both images, another or a new
+  warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
+  which skips `recreate` too, and both checks name the lines of the old answer that
+  are missing. A new image that prints nothing at all where the old one printed something
+  is still a break. With `-fail-on-warning`, so is a new line on standard error, or a
+  lost one. Without it, a loss that shows only on standard error is a note with exit
+  code 0, and `-require 'old data'` accepts it.
+- `recreate` no longer says `DATA LOST` when `-read` only printed more after the
+  container was recreated, or other lines where it printed nothing on standard output
+  before. It says what changed, and it is still a break. Without `-write`, it no
+  longer names `-write` when the old image does not read the same from its own data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
@@ -78,8 +90,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   changes its own order no longer makes both checks a skip.
 - Lines of `-read` that differ only in the white space at their ends, such as the
   indent, are a note too, not a break.
-- When the new image does not read the old data, `old data` names a line that is
-  missing, or one that is too many. It showed only the first line of the new answer.
+- When the new image does not read the old data, `old data` names the lines that are
+  missing, up to four, or one that is too many. It showed only the first line of the new answer.
 - Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
   an old image that may still be starting. When it has no open port, or is killed when
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so

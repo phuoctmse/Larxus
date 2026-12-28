@@ -229,7 +229,11 @@ a break.
 When `-read` prints other warnings on the old data than it did on the old image, that
 is a note too. With `-fail-on-warning` it is a break of `old data`, with exit code `1`,
 if a line of them is new: the old image printed it neither at first nor after its
-container was recreated. Warnings are what the command prints on standard error.
+container was recreated. Warnings are what the command prints on standard error. When
+the old image prints nothing on standard output, a line of its standard error that is
+missing on the old data is a break with the flag too, and a line that only comes less
+often counts as missing. When `-read` prints nothing on standard output, the flag needs
+`-write`: without it the check stays skipped.
 
 ```sh
 larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
@@ -248,7 +252,8 @@ With `-json` that line goes to standard error. `all` asks for `-health`, `-read`
 volume: a `VOLUME` of an image or `-v`. Give `-write` too. Without it, `recreate`
 and `old data` can still be ok when `-read` prints something on standard output, such as
 data that the image made at startup. When it prints nothing there on both images, they
-are skipped, so `-require` notices, unless the two print different warnings.
+are skipped, so `-require` notices. They are a break instead when the old image printed
+something on standard error and the new one prints nothing at all.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, larxus only waits until the image stayed up for
@@ -284,11 +289,17 @@ from empty and with the same commands, to see whether it always opens that port.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
 prints nothing on standard output on both, `recreate` and `old data` are skipped, also
-when both print the same warning on standard error.
+when they print warnings on standard error, unless one of the breaks below applies.
 
 When `-read` prints nothing on standard output on both images, what it prints on
-standard error is still compared, with or without `-write`. If that differs, even if
-only in a warning, `old data` can be a break although no data is lost.
+standard error is still compared, because a command may answer there alone. `recreate`
+and `old data` are a break when the old image printed something and the new one prints
+nothing at all. Any other difference is a note with `-write` and a skip without it, and
+both checks name up to four lines of the old answer that are missing. With
+`-fail-on-warning` the note of `old data` is a break when the new image printed a line
+that the old one never printed, or a line of the old answer is missing. Without the
+flag, such a loss is only a note with exit code `0`, and `-require 'old data'` accepts
+a note.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.

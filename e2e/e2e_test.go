@@ -477,6 +477,28 @@ func TestWarningsOfTheOldImageAreNotNew(t *testing.T) {
 	}
 }
 
+func TestOtherWarningsWithoutAnAnswerAreNoBreak(t *testing.T) {
+	options := compareOptions("alarmed", "warns")
+	options.Write = []string{app, "put", ""}
+
+	report, err := runLarxus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const missing = "this line of the old answer is missing: this disk is full"
+
+	if breaks, _ := breaksIn(report); len(breaks) > 0 || !strings.Contains(fmt.Sprint(report), missing) {
+		t.Errorf("breaks = %q, want none and %q\n%+v", breaks, missing, report.Checks)
+	}
+
+	options.FailOnWarning = true
+	checkBreaks(t, options, []string{oldData}, missing)
+
+	options.Old, options.New = options.New, options.Old
+	checkBreaks(t, options, []string{oldData}, "on standard error it also prints: this disk is full")
+}
+
 func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
 	options := compareOptions("base", "reversed")
 	options.Write = []string{app, "put", "first\nsecond\nthird"}

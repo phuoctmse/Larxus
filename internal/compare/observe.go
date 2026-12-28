@@ -79,7 +79,7 @@ func (f Facts) keepsData() bool {
 func (f Facts) hadNothingToRead(newRead Probe) bool {
 	printedNothing := f.Read.Stdout == "" && newRead.Stdout == ""
 
-	return !f.Write.Ran && printedNothing && f.keepsData() && newRead.showsSameLinesAs(f.Read)
+	return !f.Write.Ran && printedNothing && f.keepsData()
 }
 
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {

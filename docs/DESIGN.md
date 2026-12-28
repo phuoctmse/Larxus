@@ -378,6 +378,13 @@ code cannot show.
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- When the two answers of the new image differ, `recreate` is a break. It says
+  `DATA LOST` when the command fails or a line that was read is gone. When every line is
+  still there and there are more, or nothing was on standard output at first and other
+  lines come afterwards, it says what changed instead. A line that changes by itself,
+  such as a time, cannot be told from a lost value and says `DATA LOST`. A new image
+  that prints only on standard error is still a break when its two reads differ, which
+  is a known limit.
 - Without `-write`, two empty answers prove nothing: there may never have been data to
   lose. `recreate` and `old data` are then skipped. This comes after every break, so a
   new image that fails, or cannot start on or write to the old data, is still found.
@@ -385,8 +392,31 @@ code cannot show.
   usual. With `-write`, two empty answers are not skipped.
 - Only standard output counts as something there. Clients such as `mysql` and
   `redis-cli` print a warning about a password on the command line on standard error,
-  also when they find nothing. When the two images differ on standard error, that is
-  still judged as usual, and can be a false break of `old data`.
+  also when they find nothing.
+- When neither image prints on standard output, standard error that differs is no
+  break, because it may well be only a warning. With `-write` it is a note, without it
+  a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
+  that are missing, so that the loss of an answer is never silent. A new image that
+  prints nothing at all where the old one printed something is still a break: the
+  whole answer is gone.
+- Missing lines are named up to four, then counted, and a line is cut after 100
+  characters, to keep the report readable. A line is masked before it is cut, because
+  the masker cannot find a part of a secret.
+- Two accepted limits of that. A real answer that exists only on standard error and
+  changes is only a note without `-fail-on-warning`. A warning that disappears, so that
+  nothing is printed, is still a break.
+- So without `-fail-on-warning`, when the old answer is only on standard error, a lost
+  line is only a note with `-write`, with exit code 0, and `-require 'old data'` accepts
+  a note. The report names the lost line.
+- With the flag, such a lost line makes the note of `old data` a break, also when the
+  new image prints no new line: the flag is asked for to not miss what standard error
+  says. A line that only comes less often counts as lost, and so does a warning that is
+  gone while something else is still printed. Without `-write` the check stays skipped,
+  and `recreate` does not change.
+- Two accepted limits of that. A lost empty line counts as lost, while the rule for new
+  lines ignores empty ones. A line that depends on the moment, such as `loading` or a
+  number of retries, can be a false break for the same image, when both reads of the old
+  image print it and the read on the old data does not.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
@@ -405,12 +435,14 @@ code cannot show.
   without it.
 - The note only says that standard error differs from what the old image printed at
   its first `-read`. That is too weak for a break. So with the flag the lines are
-  compared, and only one that the old image never printed is a break, which then names
-  that line. Otherwise the note stays as it is.
+  compared, and one that the old image never printed is a break, which then names that
+  line. So is a lost line of an answer on standard error alone. Otherwise the note stays
+  as it is.
 - Both answers of the old image count, the first and the one after its container was
   recreated: some images say that they recovered whenever they start on existing data.
-  The order of the lines, white space around them and how often a line comes do not
-  matter. A warning with a time or an ID in it is another line each time, so it is new.
+  For what is new, the order of the lines, white space around them and how often a line
+  comes do not matter. A warning with a time or an ID in it is another line each time,
+  so it is new.
 - Standard output and standard error share the 64 KiB that the client keeps of an
   answer. A warning after a longer list is not seen, by the note or by the flag. One
   that was cut off only on the old image looks new. A `-read` that prints less avoids
@@ -443,7 +475,7 @@ code cannot show.
 - Empty lines do count, because an empty value may be one. An empty line at either
   end of the answer is trimmed, so moving it there or away is still a break.
 - On the old data, a line that is missing or a line too many is a break. The report
-  names a line that is missing, because the first line of the answer rarely shows
+  names the lines that are missing, because the first line of the answer rarely shows
   what is wrong. When the old image printed nothing, any output is a break too.
 - The client keeps 64 KiB of an answer, and the rest is cut off before the lines are
   compared. So for a longer answer, another order can still be a break. It then
