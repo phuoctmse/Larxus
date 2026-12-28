@@ -79,6 +79,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
   a port that closed could be missed. A break of the new image says when that image
   may not have finished starting.
+- `data placement` is a break when the new image keeps less than half of the data in
+  the volume and writes a similar amount elsewhere. One small file in the volume was
+  enough for ok or a note. A place outside the volumes that both images write to, but
+  where the new one writes much more, is a note.
 
 ## [0.1.0] - 2026-12-26
 

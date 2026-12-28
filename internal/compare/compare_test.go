@@ -117,8 +117,12 @@ func TestWritten(t *testing.T) {
 		{Path: "/app/db.sqlite", Kind: engine.Modified},
 		{Path: "/gone", Kind: engine.Deleted},
 	})
-	if want := []string{"/app/db.sqlite", "/var/lib/db"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+
+	want := []engine.Change{
+		{Path: "/app/db.sqlite", Kind: engine.Modified}, {Path: "/var/lib/db", Kind: engine.Added},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 

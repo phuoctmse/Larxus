@@ -208,10 +208,45 @@ code cannot show.
   because that is the volume that keeps or loses it.
 - Docker's change list names every folder above a change. larxus keeps the top
   of each new tree and the files that were modified in place.
+- A folder of the image that is listed as changed, with nothing listed below it, only
+  has another mode, owner or time. Its files come from the image, so it adds nothing to
+  the counts and the report does not name it. The archive says whether the place is a
+  folder. A new folder counts with all that is in it.
 - When three or more things were written in one folder, the folder is reported
   once.
 - Some places are expected to be thrown away and are ignored, such as `/tmp`,
   `/run`, `/var/cache` and `/var/log`.
+- One small file in the volume, such as a lock, says nothing about where the data
+  is. So `data placement` also compares sizes. Data moved out of a volume, a break,
+  when all of this holds:
+  - The new image keeps less than half of what the old one kept in that volume, and
+    at least 1 MB is missing.
+  - Outside the volumes, the new image writes at least half as much more as is
+    missing. This compares the totals of both images, not each place: a folder with a
+    version or a random name in it is a new place, but holds nothing more.
+- What another volume under test gained is taken off what is missing, because data
+  that moved between two volumes is still kept.
+- A known place that grew by at least 1 MB, to at least twice its size, without data
+  missing from a volume is a note. When the old image wrote nothing to any volume, the
+  advice to name the right folder with `-v` matters more, and the check stays a skip.
+- Half is generous on purpose. Versions preallocate files and rotate logs
+  differently, so sizes alone prove little, and a false break costs trust. Two things
+  must happen at once: the volume shrinks and another place grows. Under 1 MB, an
+  empty database cannot be told from a few settings.
+- The accepted limit of that: moved data is missed when it is under 1 MB, as with an
+  image that has little data yet, when more than half stays in the volume, for
+  example a large preallocated log, or when it is compressed to less than half.
+  It is also missed when the new image drops as much other data outside at the same
+  time, or when another volume under test happens to grow by as much. `-write` and
+  `-read` find those in `recreate`.
+- With a database whose logs are preallocated, the data itself can move out while more
+  than half stays in the volume: with `mysql:8.4`, 102.8 of 195.5 MB stayed, and
+  `recreate` finds it with `-write` and `-read`.
+- A harmless change can still trip it: an image that preallocates much less in the
+  volume and also unpacks programs, or changes the owner of large files, outside it.
+  A file that was only changed in place counts with its whole size. A recursive change
+  of the mode (`chmod -R`) counts in the same way, because Docker then lists every file.
+  neo4j does both when it starts.
 
 ## Ports
 
@@ -484,6 +519,11 @@ code cannot show.
   ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
 - Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
   and no command should be starting in the container when it is killed.
+- `leaks` and `leaks2` keep one small file in the volume and write 3 MB outside, where
+  `large` and `large2` write only a small file. With `leaks` both write to the same new
+  folder. With `leaks2` the folder is in the image and the file names differ.
+- `touches` changes only the mode of a folder that holds a file of the image, and
+  writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.

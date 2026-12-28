@@ -80,6 +80,11 @@ func dockerfiles() map[string]string {
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
+		"large":    base + "ENV LARGE=/data/db ALSO_WRITE=/other/app/cache\n",
+		"leaks":    base + "ENV LARGE=/other/app/db ALSO_WRITE=/other/app/cache\n",
+		"large2":   base + "ENV LARGE=/data/db ALSO_WRITE=/other/cache\n",
+		"touches":  base + "COPY --chown=1000:1000 empty /tools\nCOPY app /tools/app\nENV CHMOD=/tools\n",
+		"leaks2":   base + "ENV LARGE=/other/db ALSO_WRITE=/other/index\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
 		"warns":    base + "ENV WARN=\"this value is old\"\n",
@@ -665,6 +670,25 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 	}
 }
 
+func TestFindsDataThatLeftASmallFileInTheVolume(t *testing.T) {
+	for _, test := range []struct {
+		oldImage, newImage string
+		want               []string
+		mentionedAs        string
+	}{
+		{"large", "large", nil, ""},
+		{"large", "leaks", []string{placement}, "it wrote to /other/app (2 files, 3.0 MB"},
+		{"large2", "leaks2", []string{placement}, "it wrote to /other/db (1 files, 3.0 MB)"},
+	} {
+		t.Run(test.newImage, func(t *testing.T) {
+			options := compareOptions(test.oldImage, test.newImage)
+			options.Write, options.Read = nil, nil
+
+			checkBreaks(t, options, test.want, test.mentionedAs)
+		})
+	}
+}
+
 func expectCheck(t *testing.T, report compare.Report, want compare.Check) {
 	t.Helper()
 
@@ -729,6 +753,20 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 				expectCheck(t, report, want)
 			}
 		})
+	}
+}
+
+func TestAFolderWithAnotherModeIsNotMovedData(t *testing.T) {
+	options := compareOptions("large", "touches")
+	options.Write, options.Read = nil, nil
+
+	report, err := runLarxus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := report.Checks[1]; got.Status != compare.OK {
+		t.Errorf("got %+v, want ok: only the mode of /tools changed", got)
 	}
 }
 

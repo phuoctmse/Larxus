@@ -209,7 +209,7 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 | Check | Breaks when | Needs |
 | --- | --- | --- |
 | start | the new image exits, also while it is being checked, or never becomes ready | |
-| data placement | the old image writes to the volume, the new one does not | a volume |
+| data placement | the old image writes to the volume, the new one does not, or writes most of that data elsewhere | a volume |
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
@@ -341,11 +341,12 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Thirty-three small images built `FROM scratch`: twelve broken in one way each,
+- Thirty-eight small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, one that stores its data under its host name, one that starts
-  slowly, five with UDP ports, three that behave alike and must raise nothing
+  slowly, five with UDP ports, two with a large file in the volume, one that only
+  changes the mode of a folder, three that behave alike and must raise nothing
   (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

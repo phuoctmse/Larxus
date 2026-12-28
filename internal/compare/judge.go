@@ -64,28 +64,37 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 		return checkf(checkPlacement, Skip, "no volumes; name one with -v")
 	}
 
-	var lost, unused []string
+	places := placesOutside(oldFacts.Strays, newFacts.Strays)
+	emptied := emptiedVolumes(oldFacts, newFacts, volumes)
+	moved := volumesMovedOut(oldFacts, newFacts, volumes)
 
-	for _, path := range volumes {
-		files := oldFacts.Volumes[path].Files
-		if files == 0 {
-			unused = append(unused, path)
-		} else if newFacts.Volumes[path].Files == 0 {
-			lost = append(lost,
-				fmt.Sprintf("the old image wrote %d files to %s, the new one wrote none there", files, path))
+	if len(emptied)+len(moved) > 0 {
+		return checkf(checkPlacement, Break, "%s", describeLoss(emptied, moved, places))
+	}
+
+	return judgeKeptPlacement(oldFacts, volumes, places)
+}
+
+func judgeKeptPlacement(oldFacts Facts, volumes []string, places []place) Check {
+	var unused []string
+
+	for _, volume := range volumes {
+		if oldFacts.Volumes[volume].Files == 0 {
+			unused = append(unused, volume)
 		}
 	}
 
-	elsewhere := strings.Join(newPlaces(oldFacts.Strays, newFacts.Strays), ", ")
+	isListed := place.isWorthANote
+	if len(unused) == len(volumes) {
+		isListed = place.isNew
+	}
+
+	elsewhere := listPlaces(places, isListed)
 
 	switch {
-	case len(lost) > 0 && elsewhere != "":
-		return checkf(checkPlacement, Break, "%s; it wrote to %s instead, which is deleted with the container",
-			strings.Join(lost, "; "), elsewhere)
-	case len(lost) > 0:
-		return checkf(checkPlacement, Break, "%s", strings.Join(lost, "; "))
-	case elsewhere != "":
-		check := checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+	case len(elsewhere) > 0:
+		check := checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s",
+			strings.Join(elsewhere, ", "))
 		check.Unchecked = len(unused) == len(volumes)
 
 		return check
@@ -101,23 +110,6 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 	default:
 		return checkf(checkPlacement, OK, "both write to %s", strings.Join(volumes, ", "))
 	}
-}
-
-func newPlaces(oldStrays, newStrays []Stray) []string {
-	known := map[string]bool{}
-	for _, stray := range oldStrays {
-		known[stray.Path] = true
-	}
-
-	var places []string
-
-	for _, stray := range newStrays {
-		if !known[stray.Path] {
-			places = append(places, fmt.Sprintf("%s (%d files, %s)", stray.Path, stray.Files, formatSize(stray.Bytes)))
-		}
-	}
-
-	return shorten(places)
 }
 
 func shorten(places []string) []string {
