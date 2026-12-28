@@ -28,6 +28,12 @@ func (p Probe) mayComeFromExit() bool {
 	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
 }
 
+func (p Probe) failedPerhapsByExit() bool {
+	notInPath := p.CommandMissing && strings.Contains(p.Output, "executable file not found")
+
+	return p.Ran && !p.OK && !notInPath
+}
+
 func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
@@ -219,7 +225,7 @@ func (r *runner) inspectAfter(
 	ctx context.Context, id string, probeErr error, probes ...Probe,
 ) (engine.Container, error) {
 	look := r.docker.Inspect
-	if slices.ContainsFunc(probes, Probe.mayComeFromExit) {
+	if probeErr != nil || slices.ContainsFunc(probes, Probe.failedPerhapsByExit) {
 		look = r.inspectUntilExit
 	}
 

@@ -42,6 +42,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An image that exits while `-write`, `-read` or `-health` runs in it is reported as an
+  exit, with its log, also when Docker reports the exit late. It could count as a
+  command that failed, or stop the run with Docker's error. A run with a command that
+  really fails now takes a few seconds longer.
 - Without `-ready` and without a `HEALTHCHECK`, a `-write`, `-read` or `-health`
   command that fails on a new image that may still be starting is not checked and
   asks for `-ready`, not a break. So is `data placement` when `-write` failed and

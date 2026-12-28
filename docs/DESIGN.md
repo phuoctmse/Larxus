@@ -205,22 +205,30 @@ code cannot show.
 - One look is not enough. After an exit Docker said for up to 1.4 seconds that the
   container still runs, measured in 113 containers on a busy machine. larxus looks for
   2 seconds.
-- It looks that long only after `no such file or directory`. The other answer for a
-  missing command, `executable file not found`, comes from a search inside the
-  container, so an exit does not cause it. Docker gave it for a command that exists
-  only when a missing one ran in the container at the same time, which larxus never
-  does. A command given by its name is therefore reported as missing at once, also
-  when the image exits soon after.
-- The accepted limits of that: a missing command given as a path gets the same answer
-  as an exit, so larxus waits. This includes `/bin/sh`, which runs `-health`. If the
-  image exits within those 2 seconds, a missing `-ready` command is reported as an
-  exit. If only the new image lacks the `-write`, `-read` or `-health` command, larxus
-  looks 2 seconds longer at it than at the old one. When both images exit at about
-  that time, the extra run of the old image below shows it.
-- Docker has other answers for an exit, such as `procReady not received`, `error
-  executing setns process`, or an exit code without any text. After those larxus looks
-  only once, as after any answer. So when Docker reports the exit late, `-write`,
-  `-read` or `-health` can count as a command that failed, and the exit is not named.
+- While the `-ready` command cannot be started, larxus looks that long only after
+  `no such file or directory`. A `-ready` that only says "not yet" is asked again
+  without that wait.
+- Docker has other answers for an exit during `-write`, `-read` or `-health`, such as
+  `procReady not received`, `error executing setns process`, or an exit code without
+  any text. A command that fails for its own reason can look the same. So after every
+  failed one, also when Docker returns an error instead of a result, larxus looks for
+  2 seconds before it reports the failure. If the container still runs, the failure
+  stands.
+- The one exception is `executable file not found`. That answer comes from a search
+  inside the container, so an exit does not cause it. Docker gave it for a command
+  that exists only when a missing one ran in the container at the same time, which
+  larxus never does. A command given by its name is therefore reported as missing at
+  once, also when the image exits soon after.
+- The accepted limits of that:
+  - A run with a command that really fails takes up to 2 seconds longer each time
+    larxus looks at the container after its commands. The image runs that much longer,
+    so it can also write that much more before it is stopped.
+  - An image that exits by itself within 2 seconds after a failed command is reported
+    as an exit. When both images exit at about that time, the extra run of the old
+    image below shows it.
+  - A missing command given as a path gets the same answer as an exit, so larxus waits.
+    This includes `/bin/sh`, which runs `-health`. If the image exits within those 2
+    seconds, a missing `-ready` command is reported as an exit.
 - An image can still exit after it became ready, while larxus runs its commands.
   Docker then answers with an error that does not say why. So larxus looks at the
   container after the commands, and an exit counts as a failed start, restart or
