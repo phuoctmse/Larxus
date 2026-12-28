@@ -459,7 +459,8 @@ code cannot show.
   a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
   that are missing, so that the loss of an answer is never silent. A new image that
   prints nothing at all where the old one printed something is still a break: the
-  whole answer is gone.
+  whole answer is gone. The skip of `old data` that a guessed readiness makes of a
+  failing `-write` names these lines too.
 - Missing lines are named up to four, then counted, and a line is cut after 100
   characters, to keep the report readable. A line is masked before it is cut, because
   the masker cannot find a part of a secret.

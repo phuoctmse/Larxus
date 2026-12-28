@@ -365,9 +365,17 @@ func explainByGuess(check Check, oldFacts, newFacts Facts, result upgrade, optio
 		return checkf(checkOldData, Skip, "the -read command fails on data written by the old image: %s%s",
 			said(result.read), hint), true
 	default:
-		return checkf(checkOldData, Skip, "the -write command fails on data written by the old image: %s%s",
-			said(result.write), hint), true
+		return checkf(checkOldData, Skip, "the -write command fails on data written by the old image: %s%s%s",
+			said(result.write), hint, lostOnOldData(oldFacts, result.read, options)), true
 	}
+}
+
+func lostOnOldData(oldFacts Facts, read Probe, options Options) string {
+	if !read.OK || !oldFacts.keepsData() {
+		return ""
+	}
+
+	return lostOnStderr(oldFacts.Read, read, newMasker(options.Env))
 }
 
 func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warning string) Check {

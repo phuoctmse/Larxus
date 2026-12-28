@@ -1,6 +1,9 @@
 package compare
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func failOnWarning(seen *situation) { seen.options.FailOnWarning = true }
 
@@ -27,6 +30,20 @@ func emptiedAfterAFailedWrite(outsideBefore, outsideNow []Stray) func(seen *situ
 	})
 }
 
+const secret = "hunter2secret"
+
+func padding() string { return strings.Repeat("a", 95) }
+
+func hiddenLine() string { return "this line of the old answer is missing: " + padding() + masked }
+
+func losesASecretLine(seen *situation) {
+	seen.options.Env = []string{"PASSWORD=" + secret}
+	before := onlyWarned("user alice\n" + padding() + secret)
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = before, before
+	after := onlyWarned("user alice")
+	seen.newFacts.Read, seen.newFacts.ReadAgain, seen.result.read = after, after, after
+}
+
 func TestJudgePlacementWhereAGuessMeetsMovedData(t *testing.T) {
 	t.Parallel()
 
@@ -45,6 +62,16 @@ func TestJudgePlacementWhereAGuessMeetsMovedData(t *testing.T) {
 		unsureWhenNewGuessed("a known place grew by less than counts as moved", emptiedAfterAFailedWrite(
 			strayOf("/var/db", megabyte), strayOf("/var/db", megabyte+kilobyte),
 		), broke(lost), Check{Status: Skip, Detail: lost + failed + mayNotHaveStarted}),
+		sameFor("a large place grew, but did not double", emptiedAfterAFailedWrite(
+			strayOf("/var/db", 10*megabyte), strayOf("/var/db", 12*megabyte),
+		), broke(lost+"; it wrote to /var/db (1 files, 12.0 MB; 10.0 MB on the old image)"+deleted)),
+		sameFor("moved by size, and no place grew by 1 MB", all(writeFailedAtFirst, func(seen *situation) {
+			seen.oldFacts.Volumes = map[string]Tally{"/data": sized(3 * megabyte / 2)}
+			seen.newFacts.Volumes = map[string]Tally{"/data": sized(megabyte / 2)}
+			seen.oldFacts.Strays = strayOf("/var/db", 10*kilobyte)
+			seen.newFacts.Strays = strayOf("/var/db", 624*kilobyte)
+		}), broke("the old image kept 1.5 MB in /data, the new one only 512.0 KB; "+
+			"it wrote to /var/db (1 files, 624.0 KB; 10.0 KB on the old image)"+deleted)),
 		sameFor("the volume kept a small file", all(writeFailedAtFirst, func(seen *situation) {
 			seen.oldFacts.Volumes = map[string]Tally{"/data": {Files: 3, Bytes: 4 * megabyte}}
 			seen.newFacts.Strays = strayOf("/var/db", 4*megabyte)
@@ -65,6 +92,12 @@ func TestJudgeRecreateWhereAGuessMeetsAnswersOnStderr(t *testing.T) {
 		sameFor("a lost line with -write", losesALineAtRecreate, note),
 		sameFor("a lost line with -write and -fail-on-warning", all(losesALineAtRecreate, failOnWarning), note),
 		sameFor("a lost line without -write", all(losesALineAtRecreate, noWriteGiven), skipped),
+		sameFor("a secret across the cut", all(losesASecretLine, noWriteGiven),
+			Check{Status: Skip, Detail: notKeptBack + "; " + hiddenLine()}),
+		sameFor("-read succeeds and prints nothing", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(""), answered("")
+		}, Check{Status: Break, Detail: "the -read command prints no data on the new image (no output), " +
+			"but 42 on the old one"}),
 		sameFor("more lines after the restart", func(seen *situation) {
 			seen.newFacts.ReadAgain = answered("42\n43")
 		}, Check{Status: Break, Detail: "after the container was recreated, the -read command prints on standard " +
@@ -98,6 +131,18 @@ func TestJudgeOldDataWhereAGuessMeetsAnswersOnStderr(t *testing.T) {
 		sameFor("a lost line without -write, with -fail-on-warning",
 			all(answersOnStderr, noWriteGiven, failOnWarning), skipped),
 		unsureWhenNewGuessed("a lost line and a failing write", failsAtFirstAndOnOldData,
+			broke(writeBroke), Check{
+				Status: Skip,
+				Detail: writeUnsure.Detail + "; this line of the old answer is missing: user bob",
+			}),
+		unsureWhenNewGuessed("a lost secret and a failing write",
+			all(losesASecretLine, writeFailedAtFirst, writeFailsOnOldData),
+			broke(writeBroke), Check{Status: Skip, Detail: writeUnsure.Detail + "; " + hiddenLine()}),
+		unsureWhenNewGuessed("a failing write and no -read on the new image",
+			all(failsAtFirstAndOnOldData, func(seen *situation) { seen.result.read = missing() }),
+			broke(writeBroke), writeUnsure),
+		unsureWhenNewGuessed("a failing write, and the old image did not read its own data back",
+			all(failsAtFirstAndOnOldData, func(seen *situation) { seen.oldFacts.ReadAgain = onlyWarned("user carol") }),
 			broke(writeBroke), writeUnsure),
 		sameFor("a lost line and a failing write, with -fail-on-warning",
 			all(failsAtFirstAndOnOldData, failOnWarning), broke(writeBroke)),

@@ -96,7 +96,7 @@ func dockerfiles() map[string]string {
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"hostname": base + "ENV BY_HOSTNAME=1\n",
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
-		"warming":  base + "ENV WARMUP=6s\n",
+		"warming":  base + "ENV WARMUP=12s\n",
 		"mute":     base + "ENV WARMUP=1h\n",
 		"wipes":    base + "ENV WIPE=1\n",
 		"renamed":  base + "ENV FILE=v2\n",
