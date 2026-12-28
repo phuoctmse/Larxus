@@ -42,6 +42,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Without `-ready` and without a `HEALTHCHECK`, a `-write`, `-read` or `-health`
+  command that fails on a new image that may still be starting is not checked and
+  asks for `-ready`, not a break. So is `data placement` when `-write` failed and
+  the image wrote nothing to the volume. A new image that was only slower to start
+  broke these checks. A `-read` that fails after `-read` and `-write` succeeded in
+  the first run is still a break. A real break can now end with exit code 0, unless
+  `-require` names the check.
+- `old data` is not checked, not a break, when the new image fails on the data of an
+  old image that was killed while it may still have been starting and that did not
+  show that it could still read it. The same image could be a break against itself.
 - Every container of a run uses the image that its tag named at the start. When a tag
   moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and

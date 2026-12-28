@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,10 +46,16 @@ func run(ctx context.Context, name string, args []string) error {
 		return err
 	}
 
-	stored := filepath.Join(folder, "value")
+	stored := filepath.Join(folder, cmp.Or(os.Getenv("FILE"), "value"))
 
 	if name == "sh" {
 		return runAsShell(ctx, args[1])
+	}
+
+	if os.Getenv("WARMUP") != "" && slices.Contains([]string{"put", "get", "ok"}, args[0]) {
+		if err := checkListening(ctx); err != nil {
+			return err
+		}
 	}
 
 	switch args[0] {
@@ -270,6 +277,55 @@ func setUpSlowly() error {
 	return err
 }
 
+func beforePreparing(folder string) (bool, error) {
+	if stopped, err := warmUp(); stopped || err != nil {
+		return stopped, err
+	}
+
+	if err := wipe(folder); err != nil {
+		return false, err
+	}
+
+	return false, errors.Join(writeOutsideData(), writeLargeFile())
+}
+
+func wipe(folder string) error {
+	if os.Getenv("WIPE") == "" {
+		return nil
+	}
+
+	err := os.Remove(filepath.Join(folder, "value"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	return err
+}
+
+func warmUp() (bool, error) {
+	delay := os.Getenv("WARMUP")
+	if delay == "" {
+		return false, nil
+	}
+
+	duration, err := time.ParseDuration(delay)
+	if err != nil {
+		return false, err
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+
+	defer signal.Stop(stop)
+
+	select {
+	case <-stop:
+		return true, nil
+	case <-time.After(duration):
+		return false, nil
+	}
+}
+
 func receive(connection net.PacketConn) {
 	for {
 		if _, _, err := connection.ReadFrom(nil); err != nil {
@@ -307,7 +363,7 @@ func serve(ctx context.Context, folder string) error {
 		runtime.KeepAlive(bytes.Repeat([]byte{1}, hungryMemory))
 	}
 
-	if err := errors.Join(writeOutsideData(), writeLargeFile()); err != nil {
+	if stopped, err := beforePreparing(folder); stopped || err != nil {
 		return err
 	}
 

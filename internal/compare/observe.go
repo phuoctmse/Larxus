@@ -78,6 +78,10 @@ func (f Facts) keepsData() bool {
 	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }
 
+func (f Facts) answeredAtFirst() bool {
+	return f.Read.OK && (!f.Write.Ran || f.Write.OK)
+}
+
 func (f Facts) hadNothingToRead(newRead Probe) bool {
 	printedNothing := f.Read.Stdout == "" && newRead.Stdout == ""
 

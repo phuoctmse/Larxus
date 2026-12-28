@@ -98,6 +98,10 @@ func dockerfiles() map[string]string {
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"hostname": base + "ENV BY_HOSTNAME=1\n",
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
+		"warming":  base + "ENV WARMUP=12s\n",
+		"mute":     base + "ENV WARMUP=1h\n",
+		"wipes":    base + "ENV WIPE=1\n",
+		"renamed":  base + "ENV FILE=v2\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
@@ -843,6 +847,83 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 
 			for _, want := range test.known {
 				expectCheck(t, report, want)
+			}
+		})
+	}
+}
+
+func expectEach(t *testing.T, report compare.Report, names []string, status compare.Status, detail string) {
+	t.Helper()
+
+	for _, name := range names {
+		expectCheck(t, report, expected(name, status, detail))
+	}
+}
+
+func TestDoesNotBlameAFailingCommandAfterAGuess(t *testing.T) {
+	const advice = "it may not have finished starting; add -ready to be sure"
+
+	names := []string{placement, recreate, oldData, "health command"}
+
+	for _, test := range []struct {
+		image string
+		ready []string
+		known compare.Status
+	}{
+		{"warming", []string{app, "listening"}, compare.OK},
+		{"mute", []string{app, "offline"}, compare.Break},
+	} {
+		t.Run(test.image, func(t *testing.T) {
+			options := compareOptions("base", test.image)
+			options.Ready, options.Settle, options.Timeout = nil, 3*time.Second, time.Minute
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectEach(t, report, names, compare.Skip, advice)
+
+			if got := report.Unchecked(names); !slices.Equal(got, names) {
+				t.Errorf("-require sees %q as not checked, want %q", got, names)
+			}
+
+			options.Ready = test.ready
+
+			if report, err = runLarxus(t, options); err != nil {
+				t.Fatal(err)
+			}
+
+			expectEach(t, report, names, test.known, "")
+		})
+	}
+}
+
+func TestStillBlamesWhatAGuessDoesNotExplain(t *testing.T) {
+	for _, test := range []struct {
+		oldName, newName string
+		broken           []string
+		mentionedAs      string
+	}{
+		{"base", "wipes", []string{recreate, oldData}, "DATA LOST"},
+		{"base", "renamed", []string{oldData}, "does not see data written by the old one"},
+		{"stubborn", "fragile", []string{oldData}, "cannot keep the value"},
+	} {
+		t.Run(test.newName, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Ready, options.Settle = nil, 3*time.Second
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, name := range test.broken {
+				expectCheck(t, report, expected(name, compare.Break, ""))
+			}
+
+			if _, details := breaksIn(report); !strings.Contains(details, test.mentionedAs) {
+				t.Errorf("breaks = %q, want them to mention %q", details, test.mentionedAs)
 			}
 		})
 	}

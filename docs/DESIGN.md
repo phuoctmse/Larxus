@@ -131,6 +131,67 @@ code cannot show.
   still hide that another one closed. An image that is stopped while it is setting up
   may stop on its own then, but not once it runs. An old image that really has no port
   needs `-ready` or a `HEALTHCHECK` for a result.
+- A `-write`, `-read` or `-health` command that fails after such a guess of the new
+  image may only have run too early. `recreate` or `health command` is skipped and
+  asks for `-ready`. larxus does not run the command again: `-write` may not be safe
+  to run twice, and with `-write` alone there is nothing safe to wait for.
+- A new image that wrote nothing to a volume after its `-write` failed makes `data
+  placement` a skip then. Data that it wrote to another place stays a break. A
+  `-write` command that is not in the new image makes it a skip without that advice,
+  because `-ready` does not add it.
+- A volume that shrank while another place grew by a similar amount stays a break of
+  `data placement`, also after a failed `-write`: that rule needs files left in the
+  volume and data that shows up outside. For an emptied volume, another place counts
+  as holding the data when it is new or grew by at least 1 MB, the same places that the
+  report then names.
+- `data placement` decides in this order: data moved out by size is a break; an emptied
+  volume with data in another place is a break; an emptied volume after a failed
+  `-write` and a guess is a skip; an emptied volume is a break.
+- `recreate` decides in this order: the checks that need no command of the new image; a
+  missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
+  a skip after a guess; then changed, empty and other answers are judged, which a guess
+  does not soften.
+- `old data` decides in this order: a break that no guess explains; then files that
+  cannot be written are a break; then a failure that a guess explains is a skip, first
+  for a killed old image without proof, then for the new image; then the `-write` and
+  shutdown rules; and last `-fail-on-warning` makes a note a break.
+- A break of `-fail-on-warning` comes from a `-read` that succeeded, so a guess does not
+  explain it. When `-write` also fails on the old data, `old data` stays a break.
+- When the old image was ready by a guess and was killed when it stopped, the kill
+  may have broken its data. The proof that it did not is that the old image restarted
+  and read its data back. Without it, a new image that does not start on the data, or
+  whose `-write` fails there, makes `old data` a skip. This comes before the rules
+  below, whatever the new image did before. The skip still shows why it failed.
+- A new image whose `-read` answered in its first run, and whose `-write` did not
+  fail if there is one, was ready in time. A `-read` that fails after the container
+  is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
+  Without that success `old data` is skipped.
+- A break also stays when waiting cannot explain it: an image that exits, and
+  `-read` that succeeds but prints something else.
+- A `-health` command that is missing in the new image stays a break, because waiting
+  does not add it. This is only so when Docker's answer says that the command is
+  missing and the container still runs. A program that the shell of `-health` cannot
+  find does not count.
+- Old files that the new user cannot write stay a break, also after a killed old
+  image: owners and modes do not come from the kill. The evidence is the same as
+  without a guess. A `permission denied` in the log alone is not enough.
+- The accepted limits of that:
+  - A real break can end as "not checked" with exit code 0 when there is no
+    readiness signal, unless `-require` names that check.
+  - A new image that is fast on its own data but slow on old data, for example
+    because it converts it, can still get a false break.
+  - A slow new image without `-ready` and without `-write` can still get a false break
+    of `data placement`, when it wrote nothing to the volume yet.
+  - After a failed `-write` and a guess, data that moved into a place that both images
+    write to and that grew by less than 1 MB ends as "not checked".
+  - A slow new image without `-ready` that still keeps little in the volume while it
+    unpacks other files can get a false break of `data placement`, because the sizes
+    look like moved data.
+  - A new image that is killed while it sets up can still give a false break in
+    `recreate`, when it then does not restart or `-read` prints other data.
+  - The old image is stopped once more after its restart, and larxus does not notice
+    a kill at that stop. So `old data` can still be a false break, also for the same
+    image on both sides, and also when the first stop was clean.
 - When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
@@ -434,7 +495,8 @@ code cannot show.
   a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
   that are missing, so that the loss of an answer is never silent. A new image that
   prints nothing at all where the old one printed something is still a break: the
-  whole answer is gone.
+  whole answer is gone. The skip of `old data` that a guessed readiness makes of a
+  failing `-write` names these lines too.
 - Missing lines are named up to four, then counted, and a line is cut after 100
   characters, to keep the report readable. A line is masked before it is cut, because
   the masker cannot find a part of a secret.

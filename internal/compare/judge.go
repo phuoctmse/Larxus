@@ -53,17 +53,18 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 
 	return []Check{
 		checkf(checkStart, OK, "both start"),
-		judgePlacement(oldFacts, newFacts, options.Volumes),
+		judgePlacement(oldFacts, newFacts, options),
 		judgeRecreate(oldFacts, newFacts, options),
 		judgeOldData(oldFacts, newFacts, result, options),
-		judgeHealth(oldFacts, newFacts),
+		judgeHealth(oldFacts, newFacts, options),
 		judgePorts(oldFacts, newFacts, options),
 		judgeUser(oldFacts, newFacts),
 		judgeShutdown(oldFacts, newFacts, options),
 	}
 }
 
-func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
+func judgePlacement(oldFacts, newFacts Facts, options Options) Check {
+	volumes := options.Volumes
 	if len(volumes) == 0 {
 		return checkf(checkPlacement, Skip, "no volumes; name one with -v")
 	}
@@ -73,7 +74,12 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 	moved := volumesMovedOut(oldFacts, newFacts, volumes)
 
 	if len(emptied)+len(moved) > 0 {
-		return checkf(checkPlacement, Break, "%s", describeLoss(emptied, moved, places))
+		check := checkf(checkPlacement, Break, "%s", describeLoss(emptied, moved, places))
+		if len(moved) == 0 && !slices.ContainsFunc(places, place.mayHoldMovedData) {
+			return judgeLostData(check, newFacts, options)
+		}
+
+		return check
 	}
 
 	return judgeKeptPlacement(oldFacts, volumes, places)
@@ -116,12 +122,38 @@ func judgeKeptPlacement(oldFacts Facts, volumes []string, places []place) Check 
 	}
 }
 
+func judgeLostData(check Check, newFacts Facts, options Options) Check {
+	if !newFacts.Write.Ran || newFacts.Write.OK {
+		return check
+	}
+
+	hint := readinessHint(newFacts, options)
+
+	switch {
+	case hint != "" && newFacts.Write.CommandMissing:
+		return checkf(checkPlacement, Skip,
+			"the -write command is not in the new image; use one that both images have")
+	case hint != "":
+		check.Detail += "; the -write command failed on the new image"
+	}
+
+	return unsure(check, hint)
+}
+
 func shorten(places []string) []string {
 	if hidden := len(places) - maxListedPlaces; hidden > 0 {
 		return append(slices.Clip(places[:maxListedPlaces]), fmt.Sprintf("%d more", hidden))
 	}
 
 	return places
+}
+
+func unsure(check Check, hint string) Check {
+	if hint != "" {
+		check.Status, check.Detail = Skip, check.Detail+hint
+	}
+
+	return check
 }
 
 func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
@@ -157,6 +189,7 @@ func hostnameAdvice(options Options) string {
 }
 
 func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
+	hint := readinessHint(newFacts, options)
 	mask := newMasker(options.Env)
 
 	switch {
@@ -164,11 +197,11 @@ func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
 		return checkf(checkRecreate, Skip,
 			"the -write or -read command is not in the new image; use one that both images have")
 	case newFacts.Write.Ran && !newFacts.Write.OK:
-		return checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
-			firstLine(newFacts.Write.Output))
+		return unsure(checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
+			firstLine(newFacts.Write.Output)), hint)
 	case !newFacts.Read.OK:
-		return checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
-			said(newFacts.Read))
+		return unsure(checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
+			said(newFacts.Read)), hint)
 	case !newFacts.keepsData():
 		return judgeChangedData(newFacts.Read, newFacts.ReadAgain, mask)
 	case !newFacts.Read.showsSameAs(oldFacts.Read) && newFacts.Read.showsNothing(oldFacts.Read):
@@ -240,19 +273,27 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 		failure = oldFacts.warningNeverPrinted(result.read)
 	}
 
-	check := judgeUsingOldData(oldFacts, newFacts, result, options, cmp.Or(failure, warning))
+	flagged := failure != "" || options.FailOnWarning && oldFacts.lostOnStderrAlone(result.read)
+	check := judgeUsingOldData(oldFacts, newFacts, result, options, cmp.Or(failure, warning), flagged)
 
-	lost := options.FailOnWarning && oldFacts.lostOnStderrAlone(result.read)
-	if check.Status == Note && (failure != "" || lost) {
+	return breakIfFlagged(check, flagged).notingEmptyAnswers(oldFacts.Read, result.read)
+}
+
+func breakIfFlagged(check Check, flagged bool) Check {
+	if flagged && check.Status == Note {
 		check.Status = Break
 	}
 
-	return check.notingEmptyAnswers(oldFacts.Read, result.read)
+	return check
 }
 
-func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options, warning string) Check {
+func judgeUsingOldData(
+	oldFacts, newFacts Facts, result upgrade, options Options, warning string, flagged bool,
+) Check {
 	check := judgeReadingOldData(oldFacts, result, options, warning)
-	if check.Status == Break || !result.ran || !oldFacts.Restarted {
+	unsureCheck, explained := explainByGuess(breakIfFlagged(check, flagged), oldFacts, newFacts, result, options)
+
+	if check.Status == Break && !explained || !result.ran || !oldFacts.Restarted {
 		return check
 	}
 
@@ -262,10 +303,19 @@ func judgeUsingOldData(oldFacts, newFacts Facts, result upgrade, options Options
 	case len(places) > 0:
 		return checkf(checkOldData, Break, "the new image runs as uid %s and cannot write to %s, left by the old one",
 			strings.Join(newFacts.UIDs, ","), strings.Join(places, ", "))
+	case explained:
+		return unsureCheck
 	case newFacts.WriteAgain.OK && !result.write.OK:
 		return checkf(checkOldData, Break,
 			"the -write command fails on data written by the old image, but not on the new image's own data: %s",
 			said(result.write))
+	default:
+		return judgeStoppingOnOldData(check, oldFacts, newFacts, result, options)
+	}
+}
+
+func judgeStoppingOnOldData(check Check, oldFacts, newFacts Facts, result upgrade, options Options) Check {
+	switch {
 	case (check.Status == Note || oldFacts.hadNothingToRead(result.read)) && result.ending.Killed && !newFacts.Killed:
 		return checkf(checkOldData, check.Status,
 			"%s; it did not stop on that data and was killed after %s; on its own data it stops in %.1fs",
@@ -286,6 +336,55 @@ func skipUnknownWrites(check Check, newFacts Facts) Check {
 
 	return checkf(checkOldData, Skip, "%s; whether it can write there is not known: %s",
 		check.Detail, newFacts.FilesError)
+}
+
+type oldDataFailures struct{ start, read, write bool }
+
+func failuresOnOldData(check Check, newFacts Facts, result upgrade) oldDataFailures {
+	if check.Status == Break {
+		start := result.startError != ""
+
+		return oldDataFailures{start: start, read: !start && result.read.Ran && !result.read.OK}
+	}
+
+	return oldDataFailures{write: newFacts.WriteAgain.OK && result.write.Ran && !result.write.OK}
+}
+
+func (f oldDataFailures) reason(result upgrade) string {
+	if f.start {
+		return "the new image " + result.startError
+	}
+
+	return "the -write command fails: " + said(result.write)
+}
+
+func explainByGuess(check Check, oldFacts, newFacts Facts, result upgrade, options Options) (Check, bool) {
+	failed := failuresOnOldData(check, newFacts, result)
+	hint := readinessHint(newFacts, options)
+
+	switch {
+	case failed == oldDataFailures{}:
+		return Check{}, false
+	case oldFacts.Killed && readinessHint(oldFacts, options) != "" && !oldFacts.keepsData():
+		return checkf(checkOldData, Skip, "the old image was killed when it stopped, "+
+			"and it may not have finished starting; add -ready to be sure; on its data %s", failed.reason(result)), true
+	case failed.start || hint == "" || newFacts.answeredAtFirst():
+		return Check{}, false
+	case failed.read:
+		return checkf(checkOldData, Skip, "the -read command fails on data written by the old image: %s%s",
+			said(result.read), hint), true
+	default:
+		return checkf(checkOldData, Skip, "the -write command fails on data written by the old image: %s%s%s",
+			said(result.write), hint, lostOnOldData(oldFacts, result.read, options)), true
+	}
+}
+
+func lostOnOldData(oldFacts Facts, read Probe, options Options) string {
+	if !read.OK || !oldFacts.keepsData() {
+		return ""
+	}
+
+	return lostOnStderr(oldFacts.Read, read, newMasker(options.Env))
 }
 
 func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warning string) Check {
@@ -380,10 +479,15 @@ func shown(line string) string {
 	return cmp.Or(line, "(an empty line)")
 }
 
-func judgeHealth(oldFacts, newFacts Facts) Check {
+func judgeHealth(oldFacts, newFacts Facts, options Options) Check {
 	switch {
 	case oldFacts.Health.Ran && !newFacts.Health.OK:
-		return checkf(checkHealth, Break, "works on the old image, fails on the new one: %s", said(newFacts.Health))
+		check := checkf(checkHealth, Break, "works on the old image, fails on the new one: %s", said(newFacts.Health))
+		if newFacts.Health.CommandMissing {
+			return check
+		}
+
+		return unsure(check, readinessHint(newFacts, options))
 	case oldFacts.Health.Ran:
 		return checkf(checkHealth, OK, "works on both")
 	case oldFacts.HasHealthcheck && !newFacts.HasHealthcheck:
