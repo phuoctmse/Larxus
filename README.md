@@ -41,7 +41,8 @@ larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
 
 ## Install
 
-There is no release as Larxus yet: v0.1.0 has files and a command called `momus`.
+There is no release as Larxus yet: v0.1.0 has files and a command called `momus`,
+and `gh attestation verify` accepts its files only with `--repo phuoctmse/Momus`.
 
 Download the file for your system from the
 [latest release](https://github.com/phuoctmse/Larxus/releases/latest) and unpack
@@ -198,6 +199,11 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `larxus -version` prints the version, the commit and the Go version.
 
+Every report names the larxus version and commit, the Docker version, and the ID of
+each image that ran, with its repository digest if it came from a registry. The
+text shortens IDs and digests; `-json` has them in full, so keep that one if you
+want to repeat a run later.
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | nothing broke; checks that `-require` does not name may have been skipped |
@@ -209,7 +215,7 @@ another pipe on the same machine (`npipe:////./pipe/NAME`).
 | Check | Breaks when | Needs |
 | --- | --- | --- |
 | start | the new image exits, also while it is being checked, or never becomes ready | |
-| data placement | the old image writes to the volume, the new one does not | a volume |
+| data placement | the old image writes to the volume, the new one does not, or writes most of that data elsewhere | a volume |
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
@@ -223,7 +229,11 @@ a break.
 When `-read` prints other warnings on the old data than it did on the old image, that
 is a note too. With `-fail-on-warning` it is a break of `old data`, with exit code `1`,
 if a line of them is new: the old image printed it neither at first nor after its
-container was recreated. Warnings are what the command prints on standard error.
+container was recreated. Warnings are what the command prints on standard error. When
+the old image prints nothing on standard output, a line of its standard error that is
+missing on the old data is a break with the flag too, and a line that only comes less
+often counts as missing. When `-read` prints nothing on standard output, the flag needs
+`-write`: without it the check stays skipped.
 
 ```sh
 larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
@@ -242,7 +252,8 @@ With `-json` that line goes to standard error. `all` asks for `-health`, `-read`
 volume: a `VOLUME` of an image or `-v`. Give `-write` too. Without it, `recreate`
 and `old data` can still be ok when `-read` prints something on standard output, such as
 data that the image made at startup. When it prints nothing there on both images, they
-are skipped, so `-require` notices, unless the two print different warnings.
+are skipped, so `-require` notices. They are a break instead when the old image printed
+something on standard error and the new one prints nothing at all.
 
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, larxus only waits until the image stayed up for
@@ -290,11 +301,17 @@ from empty and with the same commands, to see whether it always opens that port.
 
 Without `-write`, `-read` can only show data that the images make themselves. When it
 prints nothing on standard output on both, `recreate` and `old data` are skipped, also
-when both print the same warning on standard error.
+when they print warnings on standard error, unless one of the breaks below applies.
 
 When `-read` prints nothing on standard output on both images, what it prints on
-standard error is still compared, with or without `-write`. If that differs, even if
-only in a warning, `old data` can be a break although no data is lost.
+standard error is still compared, because a command may answer there alone. `recreate`
+and `old data` are a break when the old image printed something and the new one prints
+nothing at all. Any other difference is a note with `-write` and a skip without it, and
+both checks name up to four lines of the old answer that are missing. With
+`-fail-on-warning` the note of `old data` is a break when the new image printed a line
+that the old one never printed, or a line of the old answer is missing. Without the
+flag, such a loss is only a note with exit code `0`, and `-require 'old data'` accepts
+a note.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
@@ -353,11 +370,12 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Thirty-seven small images built `FROM scratch`: twelve broken in one way each,
+- Forty-two small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, one that stores its data under its host name, one that starts
-  slowly, five with UDP ports, one that is slow to answer, one that never answers,
+  slowly, five with UDP ports, two with a large file in the volume, one that only
+  changes the mode of a folder, one that is slow to answer, one that never answers,
   one that deletes its data at start, one that looks for it in another file, three
   that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of

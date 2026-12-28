@@ -91,7 +91,8 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
 		in.setMemory)
 	flags.BoolVar(&in.failOnWarning, "fail-on-warning", false,
-		"count it as a break of old data when -read prints a warning that the old image did not print")
+		"count it as a break of old data when -read prints a warning that the old image did not print, "+
+			"or loses a line of an answer on standard error alone; such an answer needs -write")
 	flags.Var(&in.require, "require",
 		"`checks` that must run, separated by commas, such as 'recreate,old data', or all; when one did not run "+
 			"and nothing broke, the exit code is 2; repeatable")

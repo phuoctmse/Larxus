@@ -1,8 +1,8 @@
 package compare
 
 import (
-	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +15,7 @@ type portReadingDocker struct{ creationRecorder }
 
 func (f *portReadingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	if strings.Contains(req.URL.Path, "/images/") {
-		fmt.Fprint(res, `{"Architecture":"amd64"}`)
+		reply(res, engine.Image{ID: path.Base(path.Dir(req.URL.Path)), Architecture: "amd64"})
 
 		return
 	}

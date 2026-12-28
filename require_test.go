@@ -81,17 +81,27 @@ func TestRequireRefusesOtherNamesBeforeDockerIsAsked(t *testing.T) {
 }
 
 func reportWith(shutdown compare.Status) compare.Report {
-	return compare.Report{Old: "a:1", New: "a:2", Seconds: 1.5, Checks: []compare.Check{
-		{Name: "start", Status: compare.OK, Detail: "both start"},
-		{Name: "recreate", Status: compare.Skip, Detail: "no volumes"},
-		{Name: "old data", Status: compare.Skip, Detail: "no data"},
-		{Name: "shutdown", Status: shutdown, Detail: "stops"},
-	}}
+	return reportOf(
+		compare.Check{Name: "start", Status: compare.OK, Detail: "both start"},
+		compare.Check{Name: "recreate", Status: compare.Skip, Detail: "no volumes"},
+		compare.Check{Name: "old data", Status: compare.Skip, Detail: "no data"},
+		compare.Check{Name: "shutdown", Status: shutdown, Detail: "stops"},
+	)
+}
+
+func reportOf(checks ...compare.Check) compare.Report {
+	return compare.Report{
+		Old: "a:1", New: "a:2", Seconds: 1.5, Checks: checks,
+		Larxus: compare.Build{Version: "v1.2.3"}, DockerVersion: "29.9.3",
+		OldImage: compare.Image{ID: "sha256:111111111111"}, NewImage: compare.Image{ID: "sha256:222222222222"},
+	}
 }
 
 const (
 	textWithoutBreak = `
 a:1 -> a:2
+old: 111111111111, new: 222222222222
+larxus v1.2.3 (commit unknown), Docker 29.9.3
 
 ok     start           both start
 -      recreate        no volumes
@@ -102,6 +112,8 @@ No break found in 2 checks. This does not prove the swap is safe. Not checked: 2
 `
 	textWithBreak = `
 a:1 -> a:2
+old: 111111111111, new: 222222222222
+larxus v1.2.3 (commit unknown), Docker 29.9.3
 
 ok     start           both start
 -      recreate        no volumes
@@ -184,6 +196,8 @@ func TestRequiredNoteWithoutACheckDecidesTheExitCode(t *testing.T) {
 
 	const text = `
 a:1 -> a:2
+old: 111111111111, new: 222222222222
+larxus v1.2.3 (commit unknown), Docker 29.9.3
 
 ok     start           both start
 note   health command  the new one has none
@@ -213,11 +227,13 @@ note   health command  the new one has none
 	} {
 		var stdout, stderr bytes.Buffer
 
-		report := compare.Report{Old: "a:1", New: "a:2", Seconds: 1.5, Checks: []compare.Check{
-			{Name: "start", Status: compare.OK, Detail: "both start"},
-			{Name: "health command", Status: compare.Note, Detail: "the new one has none", Unchecked: true},
-			{Name: "shutdown", Status: test.shutdown, Detail: "stops"},
-		}}
+		report := reportOf(
+			compare.Check{Name: "start", Status: compare.OK, Detail: "both start"},
+			compare.Check{
+				Name: "health command", Status: compare.Note, Detail: "the new one has none", Unchecked: true,
+			},
+			compare.Check{Name: "shutdown", Status: test.shutdown, Detail: "stops"},
+		)
 
 		code := app{stdout: &stdout, stderr: &stderr}.report(report, test.required, false)
 		if code != test.code || stdout.String() != test.text || stderr.Len() > 0 {

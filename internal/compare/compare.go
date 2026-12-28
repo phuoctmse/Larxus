@@ -35,11 +35,25 @@ type Check struct {
 	Unchecked bool   `json:"-"`
 }
 
+type Build struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit,omitempty"`
+}
+
+type Image struct {
+	ID     string `json:"id"`
+	Digest string `json:"digest,omitempty"`
+}
+
 type Report struct {
-	Old     string  `json:"old"`
-	New     string  `json:"new"`
-	Checks  []Check `json:"checks"`
-	Seconds float64 `json:"seconds"`
+	Old           string  `json:"old"`
+	New           string  `json:"new"`
+	Checks        []Check `json:"checks"`
+	Seconds       float64 `json:"seconds"`
+	Larxus        Build   `json:"larxus"`
+	DockerVersion string  `json:"dockerVersion,omitempty"`
+	OldImage      Image   `json:"oldImage"`
+	NewImage      Image   `json:"newImage"`
 }
 
 func (r Report) Count(status Status) int {
@@ -75,6 +89,7 @@ type Options struct {
 	ReadOnly     bool
 	CapDrop      []string
 	Memory       int64
+	Larxus       Build
 
 	FailOnWarning bool
 }
@@ -95,7 +110,13 @@ func Run(
 		checks[i].Detail = mask(checks[i].Detail)
 	}
 
-	report := Report{Old: options.Old, New: options.New, Checks: checks, Seconds: time.Since(begin).Seconds()}
+	report := Report{
+		Old: options.Old, New: options.New, Checks: checks, Seconds: time.Since(begin).Seconds(),
+		Larxus:        Build{Version: mask(options.Larxus.Version), Commit: mask(options.Larxus.Commit)},
+		DockerVersion: mask(run.dockerVersion),
+		OldImage:      Image{ID: mask(run.oldImage.ID), Digest: mask(run.oldImage.Digest)},
+		NewImage:      Image{ID: mask(run.newImage.ID), Digest: mask(run.newImage.Digest)},
+	}
 
 	return report, maskError(ctx, err, mask)
 }
@@ -113,10 +134,12 @@ func maskError(ctx context.Context, err error, mask func(string) string) error {
 }
 
 type runner struct {
-	docker  *engine.Client
-	options Options
-	runID   string
-	logf    func(string, ...any)
+	docker             *engine.Client
+	options            Options
+	runID              string
+	logf               func(string, ...any)
+	dockerVersion      string
+	oldImage, newImage Image
 }
 
 const (
@@ -125,9 +148,13 @@ const (
 )
 
 type subject struct {
-	side, image, architecture string
-	config                    engine.ImageConfig
-	volumes                   map[string]string
+	side, image, id, architecture string
+	config                        engine.ImageConfig
+	volumes                       map[string]string
+}
+
+func newSubject(side, name string, image engine.Image) subject {
+	return subject{side, name, image.ID, image.Architecture, image.Config, map[string]string{}}
 }
 
 func (r *runner) compare(ctx context.Context) ([]Check, error) {
@@ -141,6 +168,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	r.oldImage = Image{ID: oldImage.ID, Digest: oldImage.RepoDigest(r.options.Old)}
+	r.newImage = Image{ID: newImage.ID, Digest: newImage.RepoDigest(r.options.New)}
+	r.dockerVersion = r.askDockerVersion(ctx)
+
 	if err = r.chooseVolumes(oldImage, newImage); err != nil {
 		return nil, err
 	}
@@ -149,8 +180,8 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
-	oldSubject := subject{oldSide, r.options.Old, oldImage.Architecture, oldImage.Config, map[string]string{}}
-	newSubject := subject{newSide, r.options.New, newImage.Architecture, newImage.Config, map[string]string{}}
+	oldSubject := newSubject(oldSide, r.options.Old, oldImage)
+	newSubject := newSubject(newSide, r.options.New, newImage)
 
 	defer r.removeVolumes(ctx, oldSubject.volumes, newSubject.volumes)
 
@@ -175,7 +206,7 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 
 	var result upgrade
 	if seen.oldImage.volumeFiles() > 0 {
-		if result, err = r.upgrade(ctx, oldSubject.volumes); err != nil {
+		if result, err = r.upgrade(ctx, newSubject, oldSubject.volumes); err != nil {
 			return nil, err
 		}
 	}
@@ -190,6 +221,15 @@ func (r *runner) image(ctx context.Context, ref string) (engine.Image, error) {
 	}
 
 	return image, err
+}
+
+func (r *runner) askDockerVersion(ctx context.Context) string {
+	version, err := r.docker.Version(ctx)
+	if err != nil {
+		return ""
+	}
+
+	return version
 }
 
 func (r *runner) chooseVolumes(oldImage, newImage engine.Image) error {
@@ -310,7 +350,7 @@ type upgrade struct {
 	files      map[string]engine.File
 }
 
-func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upgrade, error) {
+func (r *runner) upgrade(ctx context.Context, side subject, oldVolumes map[string]string) (upgrade, error) {
 	r.logf("new: starting on the data the old image wrote")
 
 	result := upgrade{ran: true}
@@ -318,12 +358,12 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 	name := "larxus-" + r.runID + "-upgrade"
 	defer r.removeContainer(ctx, name)
 
-	id, err := r.create(ctx, name, r.options.New, oldVolumes)
+	id, err := r.create(ctx, name, side.id, oldVolumes)
 	if err != nil {
 		return result, err
 	}
 
-	start, err := r.startUntilReady(ctx, id)
+	start, err := r.startUntilReady(ctx, id, side.image)
 	if result.startError = start.failure; err != nil || start.failure != "" {
 		return result, err
 	}

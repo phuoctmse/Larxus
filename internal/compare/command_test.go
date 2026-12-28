@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -54,7 +55,9 @@ func (f *creationRecorder) ServeHTTP(res http.ResponseWriter, req *http.Request)
 			http.Error(res, err.Error(), http.StatusInternalServerError)
 		}
 	default:
-		fmt.Fprint(res, `{"State":{"Running":true}}`)
+		reply(res, engine.Container{
+			ID: path.Base(path.Dir(req.URL.Path)), State: engine.ContainerState{Running: true},
+		})
 	}
 }
 

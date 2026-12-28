@@ -6,8 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The report says which Larxus, which Docker and which images were used: the version
+  and commit of Larxus, the Docker version, and the ID and repository digest of each
+  image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
+  `newImage`.
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
-  printed a break of `old data`, with exit code 1. Without it, it stays a note.
+  printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
+  the same for a lost line of an answer on standard error alone.
 - `-hostname` sets the host name of every container of both images, for images that
   store their data under it. `recreate` and `old data` were always skipped for them;
   the skip now names the flag.
@@ -47,6 +52,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is not checked, not a break, when the new image fails on the data of an
   old image that was killed while it may still have been starting and that did not
   show that it could still read it. The same image could be a break against itself.
+- Every container of a run uses the image that its tag named at the start. When a tag
+  moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.
@@ -74,6 +81,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no `-write` and `-read` prints nothing on standard output on both images. They were
   ok before, although no data was checked. `old data` still says when the new image was
   killed on the old data.
+- When `-read` prints nothing on standard output on both images, another or a new
+  warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
+  which skips `recreate` too, and both checks name the lines of the old answer that
+  are missing. A new image that prints nothing at all where the old one printed something
+  is still a break. With `-fail-on-warning`, so is a new line on standard error, or a
+  lost one. Without it, a loss that shows only on standard error is a note with exit
+  code 0, and `-require 'old data'` accepts it.
+- `recreate` no longer says `DATA LOST` when `-read` only printed more after the
+  container was recreated, or other lines where it printed nothing on standard output
+  before. It says what changed, and it is still a break. Without `-write`, it no
+  longer names `-write` when the old image does not read the same from its own data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
@@ -82,13 +100,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   changes its own order no longer makes both checks a skip.
 - Lines of `-read` that differ only in the white space at their ends, such as the
   indent, are a note too, not a break.
-- When the new image does not read the old data, `old data` names a line that is
-  missing, or one that is too many. It showed only the first line of the new answer.
+- When the new image does not read the old data, `old data` names the lines that are
+  missing, up to four, or one that is too many. It showed only the first line of the new answer.
 - Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
   an old image that may still be starting. When it has no open port, or is killed when
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
   a port that closed could be missed. A break of the new image says when that image
   may not have finished starting.
+- `data placement` is a break when the new image keeps less than half of the data in
+  the volume and writes a similar amount elsewhere. One small file in the volume was
+  enough for ok or a note. A place outside the volumes that both images write to, but
+  where the new one writes much more, is a note.
 
 ## [0.1.0] - 2026-12-26
 
