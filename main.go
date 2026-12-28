@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,7 +37,11 @@ const (
 	exitCouldNotCompare
 )
 
-const detailColumn = 23
+const (
+	detailColumn    = 23
+	unknown         = "unknown"
+	shortHashLength = 12
+)
 
 var version string
 
@@ -86,6 +91,8 @@ func (a app) run(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 
+	options.Larxus = larxusBuild()
+
 	required, err := in.requiredChecks()
 	if err != nil {
 		return a.fail(err)
@@ -111,23 +118,31 @@ func (a app) printVersion() int {
 	return exitNothingBroke
 }
 
-func versionLine(override string, build *debug.BuildInfo) string {
-	number, commit := override, "unknown"
-	if number == "" {
-		number = build.Main.Version
+func versionLine(override string, info *debug.BuildInfo) string {
+	build := buildOf(override, info)
+
+	return fmt.Sprintf("larxus %s (commit %s, %s)", build.Version, cmp.Or(build.Commit, unknown), info.GoVersion)
+}
+
+func larxusBuild() compare.Build {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		info = &debug.BuildInfo{}
 	}
 
-	if number == "" {
-		number = "(devel)"
-	}
+	return buildOf(version, info)
+}
 
-	for _, setting := range build.Settings {
+func buildOf(override string, info *debug.BuildInfo) compare.Build {
+	build := compare.Build{Version: cmp.Or(override, info.Main.Version, "(devel)")}
+
+	for _, setting := range info.Settings {
 		if setting.Key == "vcs.revision" {
-			commit = setting.Value
+			build.Commit = setting.Value
 		}
 	}
 
-	return fmt.Sprintf("larxus %s (commit %s, %s)", number, commit, build.GoVersion)
+	return build
 }
 
 func (a app) clean(ctx context.Context) int {
@@ -207,7 +222,10 @@ func (a app) printText(report compare.Report) {
 		compare.OK: "ok   ", compare.Break: "BREAK", compare.Note: "note ", compare.Skip: "-    ",
 	}
 
-	fmt.Fprintf(a.stdout, "\n%s -> %s\n\n", report.Old, report.New)
+	fmt.Fprintf(a.stdout, "\n%s -> %s\n", report.Old, report.New)
+	fmt.Fprintf(a.stdout, "old: %s, new: %s\n", imageLabel(report.OldImage), imageLabel(report.NewImage))
+	fmt.Fprintf(a.stdout, "larxus %s (commit %s), Docker %s\n\n", report.Larxus.Version,
+		cmp.Or(shortHash(report.Larxus.Commit), unknown), cmp.Or(report.DockerVersion, "version "+unknown))
 
 	for _, check := range report.Checks {
 		detail := strings.ReplaceAll(check.Detail, "\n", "\n"+strings.Repeat(" ", detailColumn))
@@ -225,3 +243,16 @@ func (a app) printText(report compare.Report) {
 
 	fmt.Fprintf(a.stdout, ". Not checked: %d. (%.1fs)\n", skipped, report.Seconds)
 }
+
+func imageLabel(image compare.Image) string {
+	label := shortHash(image.ID[strings.LastIndex(image.ID, ":")+1:])
+
+	if image.Digest != "" {
+		hash := strings.LastIndex(image.Digest, ":") + 1
+		label += " (" + image.Digest[:hash] + shortHash(image.Digest[hash:]) + "...)"
+	}
+
+	return label
+}
+
+func shortHash(hash string) string { return hash[:min(len(hash), shortHashLength)] }

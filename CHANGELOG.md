@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The report says which Larxus, which Docker and which images were used: the version
+  and commit of Larxus, the Docker version, and the ID and repository digest of each
+  image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
+  `newImage`.
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
   printed a break of `old data`, with exit code 1. Without it, it stays a note.
 - `-hostname` sets the host name of every container of both images, for images that
@@ -37,6 +41,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Every container of a run uses the image that its tag named at the start. When a tag
+  moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.

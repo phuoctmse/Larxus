@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,6 +291,66 @@ func TestFindsOldDataThatCanOnlyBeRead(t *testing.T) {
 	checkBreaks(t, options, []string{oldData}, "/data (uid 1000, mode 0755)")
 
 	checkBreaks(t, compareOptions("open", "open"), nil, "")
+}
+
+func TestReportsTheImagesThatRan(t *testing.T) {
+	ids := map[string]string{"base": imageID(t, "base"), "rebuilt": imageID(t, "rebuilt")}
+	moving := imageRef("moving")
+
+	t.Cleanup(func() { docker(context.WithoutCancel(t.Context()), t, "image", "rm", moving) })
+	docker(t.Context(), t, "tag", ids["rebuilt"], moving)
+
+	options := compareOptions("base", "moving")
+
+	var once sync.Once
+
+	report, err := compare.Run(t.Context(), connect(t), options, func(format string, args ...any) {
+		t.Logf(format, args...)
+		once.Do(func() { docker(t.Context(), t, "tag", imageRef("crash"), moving) })
+	})
+
+	checkNothingLeft(t)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (compare.Image{ID: ids["base"]}); report.OldImage != want {
+		t.Errorf("old image = %+v, want %+v", report.OldImage, want)
+	}
+
+	if want := (compare.Image{ID: ids["rebuilt"]}); report.NewImage != want {
+		t.Errorf("new image = %+v, want %+v", report.NewImage, want)
+	}
+
+	if imageID(t, "moving") == ids["rebuilt"] {
+		t.Error("the tag did not move, so this proves nothing")
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+
+	if want := docker(t.Context(), t, "version", "--format", "{{.Server.Version}}"); report.DockerVersion != want {
+		t.Errorf("Docker = %q, want %q", report.DockerVersion, want)
+	}
+}
+
+func imageID(t *testing.T, name string) string {
+	t.Helper()
+
+	return docker(t.Context(), t, "image", "inspect", "--format", "{{.Id}}", imageRef(name))
+}
+
+func docker(ctx context.Context, t *testing.T, args ...string) string {
+	t.Helper()
+
+	output, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	if err != nil {
+		t.Errorf("docker %v: %v\n%s", args, err, output)
+	}
+
+	return strings.TrimSpace(string(output))
 }
 
 func TestVolumeInsideAnAnonymousOneIsAllOK(t *testing.T) {
