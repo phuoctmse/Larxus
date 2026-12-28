@@ -351,6 +351,10 @@ code cannot show.
 - Two accepted limits of that. A real answer that exists only on standard error and
   changes is only a note. A warning that disappears, so that nothing is printed, is
   still a break.
+- So when the old answer is only on standard error, a lost line is only a note with
+  `-write`. If the new image prints no new line there, `-fail-on-warning` does not turn
+  it into a break, because it looks for new lines, and `-require 'old data'` accepts
+  the note. The report still names the lost line.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,

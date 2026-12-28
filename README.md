@@ -287,7 +287,10 @@ and `old data` are a break when the old image printed something and the new one 
 nothing at all. Any other difference is a note with `-write` and a skip without it, and
 both checks name up to four lines of the old answer that are missing. With
 `-fail-on-warning` the note of `old data` is a break when the new image printed a line
-that the old one never printed.
+that the old one never printed. So when the old answer is only on standard error, a
+lost line is only a note with `-write`: if the new image prints no new line there,
+`-fail-on-warning` does not turn it into a break, and `-require 'old data'` accepts it.
+The report still names the lost line.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.

@@ -1058,6 +1058,10 @@ func TestJudgeNamesSeveralMissingLines(t *testing.T) {
 	for _, test := range []struct {
 		name, oldOutput, newOutput, loss, first string
 	}{
+		{
+			"two equal lines", strings.Repeat("w1\n", 2), "w2",
+			"this line of the old answer is missing: w1", "w1 on the old image and w2",
+		},
 		{"two", "version 7\n42", "version 8\n0", twice, "version 7 on the old image and version 8"},
 		{"more than four", "a\nb\nc\nd\ne\nf", "z", many, "a on the old image and z"},
 		{"one less often and one gone", strings.Repeat("a\n", 2) + "b", "a", often, "a on the old image and a"},
@@ -1098,15 +1102,22 @@ func TestJudgeMasksALineBeforeItIsCut(t *testing.T) {
 
 	const secret = "hunter2-hunter2"
 
-	seen := healthy()
-	seen.options.Env = []string{"PASSWORD=" + secret}
 	line := strings.Repeat("x", 95) + secret
-	seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned(line), onlyWarned(line)
-	seen.result.read = onlyWarned("0")
+	cut := strings.Repeat("x", 95) + masked
 
-	got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
-	if !strings.HasSuffix(got.Detail, "is missing: "+strings.Repeat("x", 95)+masked) {
-		t.Errorf("got %+v, want the secret masked", got)
+	for answer, want := range map[string]string{
+		line:          "this line of the old answer is missing: " + cut,
+		line + "\n42": "these lines of the old answer are missing: " + cut + " | 42",
+	} {
+		seen := healthy()
+		seen.options.Env = []string{"PASSWORD=" + secret}
+		seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned(answer), onlyWarned(answer)
+		seen.result.read = onlyWarned("0")
+
+		got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+		if !strings.HasSuffix(got.Detail, "; "+want) {
+			t.Errorf("got %+v, want %q", got, want)
+		}
 	}
 }
 
