@@ -32,7 +32,7 @@ func failedAnswers() []failedAnswer {
 	}
 }
 
-func TestNewImageExitIsSeenLateAfterAFailedCommand(t *testing.T) {
+func TestNewImageSeenLateAfterAFailure(t *testing.T) {
 	const (
 		firstRun  = "the new image became ready, then " + exitedAsked
 		onOwnData = "after recreating the container, the new image became ready, then " + exitedAsked
@@ -71,7 +71,7 @@ func TestNewImageExitIsSeenLateAfterAFailedCommand(t *testing.T) {
 	}
 }
 
-func TestOldImageExitIsSeenLateAfterAFailedCommand(t *testing.T) {
+func TestOldImageSeenLateAfterAFailure(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 
 	var all sync.WaitGroup
@@ -92,7 +92,7 @@ func TestOldImageExitIsSeenLateAfterAFailedCommand(t *testing.T) {
 	}
 }
 
-func TestCommandThatFailsInARunningContainer(t *testing.T) {
+func TestFailureInARunningContainer(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 
 	var all sync.WaitGroup
@@ -198,7 +198,7 @@ func TestLateExitOfBothBlamesNoNewImage(t *testing.T) {
 	}
 }
 
-func TestExtraRunSeesALateExitAfterAnyFailure(t *testing.T) {
+func TestExtraRunSeesAnyLateExit(t *testing.T) {
 	test := exitCase{dies: "old-1", during: "get", lateLooks: 1}
 	t.Setenv("DOCKER_HOST", test.serve(t, notReceived))
 
