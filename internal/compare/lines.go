@@ -77,6 +77,10 @@ func (p Probe) printsOnlyStderr(first Probe) bool {
 	return first.Stdout == "" && p.Stdout == "" && p.Output != ""
 }
 
+func (f Facts) lostOnStderrAlone(read Probe) bool {
+	return read.printsOnlyStderr(f.Read) && len(withoutEach(f.Read.linesLike(f.Read), read.linesLike(f.Read))) > 0
+}
+
 func (f Facts) warningNeverPrinted(read Probe) string {
 	known := slices.Concat(trimmedLines(f.Read.Stderr), trimmedLines(f.ReadAgain.Stderr))
 

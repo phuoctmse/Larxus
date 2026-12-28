@@ -223,7 +223,9 @@ a break.
 When `-read` prints other warnings on the old data than it did on the old image, that
 is a note too. With `-fail-on-warning` it is a break of `old data`, with exit code `1`,
 if a line of them is new: the old image printed it neither at first nor after its
-container was recreated. Warnings are what the command prints on standard error.
+container was recreated. Warnings are what the command prints on standard error. When
+the old image prints nothing on standard output, a line of its standard error that is
+missing on the old data is a break with the flag too.
 
 ```sh
 larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
@@ -287,10 +289,9 @@ and `old data` are a break when the old image printed something and the new one 
 nothing at all. Any other difference is a note with `-write` and a skip without it, and
 both checks name up to four lines of the old answer that are missing. With
 `-fail-on-warning` the note of `old data` is a break when the new image printed a line
-that the old one never printed. So when the old answer is only on standard error, a
-lost line is only a note with `-write`: if the new image prints no new line there,
-`-fail-on-warning` does not turn it into a break, and `-require 'old data'` accepts it.
-The report still names the lost line.
+that the old one never printed, or a line of the old answer is missing. Without the
+flag, such a loss is only a note with exit code `0`, and `-require 'old data'` accepts
+a note.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.

@@ -7,7 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
-  printed a break of `old data`, with exit code 1. Without it, it stays a note.
+  printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
+  the same for a lost line of an answer on standard error alone.
 - `-hostname` sets the host name of every container of both images, for images that
   store their data under it. `recreate` and `old data` were always skipped for them;
   the skip now names the flag.
@@ -68,7 +69,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
   which skips `recreate` too, and both checks name the lines of the old answer that
   are missing. A new image that prints nothing at all where the old one printed something
-  is still a break, and so is a new line on standard error with `-fail-on-warning`.
+  is still a break. With `-fail-on-warning`, so is a new line on standard error, or a
+  lost one. Without it, a loss that shows only on standard error is a note with exit
+  code 0, and `-require 'old data'` accepts it.
 - `recreate` no longer says `DATA LOST` when `-read` only printed more after the
   container was recreated, or other lines where it printed nothing on standard output
   before. It says what changed, and it is still a break. Without `-write`, it no

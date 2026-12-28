@@ -349,12 +349,16 @@ code cannot show.
   characters, to keep the report readable. A line is masked before it is cut, because
   the masker cannot find a part of a secret.
 - Two accepted limits of that. A real answer that exists only on standard error and
-  changes is only a note. A warning that disappears, so that nothing is printed, is
-  still a break.
-- So when the old answer is only on standard error, a lost line is only a note with
-  `-write`. If the new image prints no new line there, `-fail-on-warning` does not turn
-  it into a break, because it looks for new lines, and `-require 'old data'` accepts
-  the note. The report still names the lost line.
+  changes is only a note without `-fail-on-warning`. A warning that disappears, so that
+  nothing is printed, is still a break.
+- So without `-fail-on-warning`, when the old answer is only on standard error, a lost
+  line is only a note with `-write`, with exit code 0, and `-require 'old data'` accepts
+  a note. The report names the lost line.
+- With the flag, such a lost line makes the note of `old data` a break, also when the
+  new image prints no new line: the flag is asked for to not miss what standard error
+  says. A line that only comes less often counts as lost, and so does a warning that is
+  gone while something else is still printed. Without `-write` the check stays skipped,
+  and `recreate` does not change.
 - The accepted limits of that: without `-write`, a `-read` that answers only on standard
   error, or only with its exit code, such as `test -f`, is skipped, also when the image
   made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
@@ -373,12 +377,13 @@ code cannot show.
   without it.
 - The note only says that standard error differs from what the old image printed at
   its first `-read`. That is too weak for a break. So with the flag the lines are
-  compared, and only one that the old image never printed is a break, which then names
-  that line. Otherwise the note stays as it is.
+  compared, and one that the old image never printed is a break, which then names that
+  line. So is a lost line of an answer on standard error alone. Otherwise the note stays
+  as it is.
 - Both answers of the old image count, the first and the one after its container was
   recreated: some images say that they recovered whenever they start on existing data.
-  The order of the lines, white space around them and how often a line comes do not
-  matter. A warning with a time or an ID in it is another line each time, so it is new.
+  For what is new, the order of the lines, white space around them and how often a line
+  comes do not matter. A warning with a time or an ID in it is another line each time, so it is new.
 - Standard output and standard error share the 64 KiB that the client keeps of an
   answer. A warning after a longer list is not seen, by the note or by the flag. One
   that was cut off only on the old image looks new. A `-read` that prints less avoids

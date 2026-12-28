@@ -249,7 +249,9 @@ func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Che
 	}
 
 	check := judgeUsingOldData(oldFacts, newFacts, result, options, cmp.Or(failure, warning))
-	if check.Status == Note && failure != "" {
+
+	lost := options.FailOnWarning && oldFacts.lostOnStderrAlone(result.read)
+	if check.Status == Note && (failure != "" || lost) {
 		check.Status = Break
 	}
 

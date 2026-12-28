@@ -740,7 +740,7 @@ func flagCasesWithoutAnAnswer() []flagCase {
 		{
 			"a warning is gone", onlyWarned("one\ngone"), onlyWarned("one\ngone"), onlyWarned("one"),
 			Check{Status: Note, Detail: noOutput + " and one on standard error" + gone},
-			Check{Status: Note, Detail: noOutput + " and one on standard error" + gone},
+			Check{Status: Break, Detail: noOutput + " and one on standard error" + gone},
 		},
 		{
 			"the old image warns only after a restart",
@@ -830,7 +830,7 @@ type stderrCase struct {
 	kept, oldData    Check
 	keptNoWrite      Check
 	oldDataNoWrite   Check
-	newLine          bool
+	flagBreaks       bool
 }
 
 type stderrRun struct {
@@ -884,7 +884,7 @@ func stderrCases() []stderrCase {
 				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
 			Check{Status: Skip, Detail: notRead +
 				"; it prints this line of the old answer less often, 1 instead of 2 times: w1"},
-			false,
+			true,
 		},
 		{
 			"the new image prints one line more", onlyWarned("w1"), onlyWarned("w1\nw2"),
@@ -925,7 +925,7 @@ func (test stderrCase) wanted(run stderrRun) []Check {
 		oldData.Detail += kill
 	}
 
-	if run.failOnWarning && test.newLine && oldData.Status == Note {
+	if run.failOnWarning && test.flagBreaks && oldData.Status == Note {
 		oldData.Status = Break
 	}
 
@@ -1138,6 +1138,78 @@ func TestFailOnWarningNamesTheNewLineNotTheExtraOne(t *testing.T) {
 
 		if got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options); got != want {
 			t.Errorf("FailOnWarning %t: got %+v, want %+v", failOnWarning, got, want)
+		}
+	}
+}
+
+type lostCase struct {
+	name, oldOutput, newOutput     string
+	byDefault, withFlag            Status
+	detail, withFlagDetail, unread string
+}
+
+func lostCases() []lostCase {
+	const (
+		reads    = "the new image reads data written by the old one"
+		noOutput = "on data written by the old image, -read prints nothing on standard output and "
+		notRead  = "the new image starts on the old data, but -read printed nothing on standard output; add -write"
+		gone     = " on standard error; this line of the old answer is missing: 42"
+		less     = "it prints this line of the old answer less often, 1 instead of 2 times: 42"
+	)
+
+	answer := "warning\n42"
+	twice := strings.Repeat("42\n", 2)
+
+	return []lostCase{
+		{
+			"the same warning, and the answer is gone", answer, "warning", Note, Break,
+			noOutput + "warning" + gone, noOutput + "warning" + gone,
+			notRead + "; this line of the old answer is missing: 42",
+		},
+		{
+			"an error line in place of the answer", answer, "warning\nERR", Note, Break,
+			noOutput + "warning" + gone, noOutput + "ERR" + gone,
+			notRead + "; this line of the old answer is missing: 42",
+		},
+		{
+			"printed fewer times", twice, "42", Note, Break,
+			noOutput + "42 on standard error; " + less, noOutput + "42 on standard error; " + less,
+			notRead + "; " + less,
+		},
+		{"the same answer", answer, answer, OK, OK, reads, reads, notRead},
+	}
+}
+
+func (test lostCase) expect(t *testing.T, failOnWarning, write bool) {
+	t.Helper()
+
+	seen := healthy()
+	seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned(test.oldOutput), onlyWarned(test.oldOutput)
+	seen.result.read = onlyWarned(test.newOutput)
+	seen.options.FailOnWarning = failOnWarning
+
+	want := Check{Name: checkOldData, Status: test.byDefault, Detail: test.detail}
+	if failOnWarning {
+		want.Status, want.Detail = test.withFlag, test.withFlagDetail
+	}
+
+	if !write {
+		seen.oldFacts.Write = Probe{}
+		want.Status, want.Detail = Skip, test.unread
+	}
+
+	if got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options); got != want {
+		t.Errorf("%s, flag %t, -write %t: got %+v, want %+v", test.name, failOnWarning, write, got, want)
+	}
+}
+
+func TestFailOnWarningBreaksOnALineLostOnStandardError(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range lostCases() {
+		for _, write := range []bool{true, false} {
+			test.expect(t, false, write)
+			test.expect(t, true, write)
 		}
 	}
 }
