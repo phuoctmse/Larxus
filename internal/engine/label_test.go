@@ -74,6 +74,25 @@ func TestCleanFindsEveryOwner(t *testing.T) {
 	}
 }
 
+func TestCleanStopsAtTheFirstError(t *testing.T) {
+	t.Parallel()
+
+	client := &Client{Owner: "someone", http: &http.Client{Transport: fakeDocker(func(req *http.Request) string {
+		switch {
+		case strings.Contains(req.URL.Query().Get("filters"), `"`+Label+`"`):
+			return "not an answer"
+		case strings.HasSuffix(req.URL.Path, "/containers/json"):
+			return "[]"
+		default:
+			return "{}"
+		}
+	})}}
+
+	if removed, err := client.Clean(t.Context()); err == nil {
+		t.Errorf("removed %d and no error, want the error of the first label", removed)
+	}
+}
+
 func TestCleanRemovesWhatMomusLeft(t *testing.T) {
 	t.Parallel()
 
