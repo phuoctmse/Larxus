@@ -140,6 +140,22 @@ func TestStartAgainUsesTheSameImage(t *testing.T) {
 	}
 }
 
+func TestExtraRunUsesTheSameImage(t *testing.T) {
+	mortal := newMortalDocker(map[string]time.Duration{"new-1": time.Millisecond})
+	docker := newMovingTags(mortal, saying("{}"))
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	runOnce(t, Options{})
+
+	if want := map[string]int{"sha256:old1": 3, "sha256:new1": 1}; !maps.Equal(docker.ran, want) {
+		t.Errorf("containers were made from %v, want %v", docker.ran, want)
+	}
+
+	if _, ran := mortal.started["old-longer"]; !ran {
+		t.Error("the old image did not run once more, so this proves nothing")
+	}
+}
+
 func TestUnknownDockerVersion(t *testing.T) {
 	docker := newMovingTags(&dyingDocker{}, nil)
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))

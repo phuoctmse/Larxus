@@ -43,7 +43,7 @@ type Facts struct {
 
 	Started        bool
 	StartError     string
-	ReadyAt        time.Time
+	Lived          time.Duration
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -56,6 +56,8 @@ type Facts struct {
 	PassingPorts   []string
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
+	FilesAtReady   map[string]engine.File
+	FilesError     string
 	Strays         []Stray
 	Restarted      bool
 	RestartError   string
@@ -146,12 +148,20 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 
 	facts.Started = facts.StartError == ""
 	if !facts.Started {
-		return engine.Container{}, nil
+		facts.Lived, err = r.lifetime(ctx, id)
+
+		return engine.Container{}, err
+	}
+
+	if err = r.listFilesAtReady(ctx, id, facts); err != nil {
+		return engine.Container{}, err
 	}
 
 	if err = r.runProbes(ctx, id, facts); err == nil {
 		err = r.readPorts(ctx, id, side, facts)
 	}
+
+	facts.Lived = time.Since(start.at)
 
 	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
 	if err != nil {
@@ -160,9 +170,8 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 
 	if !running.State.Running {
 		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+		facts.Lived = running.State.Lifetime()
 	}
-
-	facts.ReadyAt = running.State.StartedAt.Add(start.took)
 
 	return running, nil
 }
@@ -266,7 +275,7 @@ func (r *runner) create(ctx context.Context, name, imageID string, volumes map[s
 
 type startup struct {
 	failure string
-	took    time.Duration
+	at      time.Time
 }
 
 func (r *runner) startUntilReady(ctx context.Context, id, image string) (startup, error) {
@@ -281,7 +290,7 @@ func (r *runner) startUntilReady(ctx context.Context, id, image string) (startup
 	started := time.Now()
 	failure, err := r.waitUntilReady(ctx, id, image)
 
-	return startup{failure, time.Since(started)}, err
+	return startup{failure, started}, err
 }
 
 func (r *runner) waitUntilReady(ctx context.Context, id, image string) (string, error) {

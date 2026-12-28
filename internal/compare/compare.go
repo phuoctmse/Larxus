@@ -196,6 +196,10 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
+	if err = r.outlast(ctx, oldSubject, &seen); err != nil {
+		return nil, err
+	}
+
 	if err = checkBaseline(seen.oldImage); err != nil {
 		return nil, err
 	}

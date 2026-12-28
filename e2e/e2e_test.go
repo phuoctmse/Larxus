@@ -63,6 +63,8 @@ func dockerfiles() map[string]string {
 		"shared":   base + "ENV SHARED=1\n",
 		"open":     base + "ENV SHARED=1 OPEN=1\n",
 		"reader":   withoutShell + "ENV SHARED=1\nUSER 2000\n",
+		"once":     base + "ENV ONCE=1\n",
+		"onceuid":  ownedByOther + "ENV ONCE=1\nUSER 2000\n",
 		"nested":   nested,
 		"around":   nested + "VOLUME /data\n",
 		"moved":    withoutVolume + "ENV DATA=/other\n",
@@ -291,6 +293,13 @@ func TestFindsOldDataThatCanOnlyBeRead(t *testing.T) {
 	checkBreaks(t, options, []string{oldData}, "/data (uid 1000, mode 0755)")
 
 	checkBreaks(t, compareOptions("open", "open"), nil, "")
+}
+
+func TestFileWrittenBeforeReadyIsNoBreak(t *testing.T) {
+	options := compareOptions("once", "onceuid")
+	options.Ready = options.Read
+
+	checkBreaks(t, options, nil, "")
 }
 
 func TestReportsTheImagesThatRan(t *testing.T) {
