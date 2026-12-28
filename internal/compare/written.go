@@ -3,16 +3,23 @@ package compare
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/phuoctmse/larxus/internal/engine"
 )
 
-const minEntriesToGroup = 3
+const (
+	minEntriesToGroup = 3
+	listingAttempts   = 3
+	pauseAfterListing = 1100 * time.Millisecond
+)
 
 type Tally struct {
 	Files int
@@ -23,6 +30,32 @@ type Stray struct {
 	Tally
 
 	Path string
+}
+
+func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) error {
+	if len(r.options.Volumes) == 0 {
+		return nil
+	}
+
+	container, err := r.docker.Inspect(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	for range listingAttempts {
+		facts.FilesAtReady, err = r.volumeFiles(ctx, id, container.Mounts)
+		if err == nil {
+			return pause(ctx, pauseAfterListing)
+		}
+
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			return err
+		}
+	}
+
+	facts.FilesError = "its files kept changing while larxus listed them"
+
+	return nil
 }
 
 func (r *runner) findWrittenData(

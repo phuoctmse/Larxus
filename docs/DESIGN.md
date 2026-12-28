@@ -216,7 +216,7 @@ code cannot show.
   image exits within those 2 seconds, a missing `-ready` command is reported as an
   exit. If only the new image lacks the `-write`, `-read` or `-health` command, larxus
   looks 2 seconds longer at it than at the old one. When both images exit at about
-  that time, only the new one is blamed.
+  that time, the extra run of the old image below shows it.
 - Docker has other answers for an exit, such as `procReady not received`, `error
   executing setns process`, or an exit code without any text. After those larxus looks
   only once, as after any answer. So when Docker reports the exit late, `-write`,
@@ -226,6 +226,16 @@ code cannot show.
   container after the commands, and an exit counts as a failed start, restart or
   start on the old data, with the exit code and the log. If the container still
   runs, the error is a real one and stops the run.
+- Some images exit by themselves after a while, for example because they have no
+  network. Two containers never run exactly in step, so larxus could see the old one
+  just before its exit and the new one just after. So when the new image exited and
+  the old one was not seen running for 2 seconds longer than that, larxus runs the old
+  one once more, for that long. If it exits too, the run stops with a `BaselineError`.
+- That run gets anonymous volumes, so the data that the old image wrote stays as it
+  is. What its commands print is not compared.
+- The accepted limits of that: an image whose time to live differs by more than 2
+  seconds between runs can still be blamed. So can one that exits just when larxus
+  looks at it in a later run, after its container is recreated or on the old data.
 
 ## Logs
 
@@ -358,6 +368,9 @@ code cannot show.
   one image has a UDP port open, larxus starts that image again, from empty, on new
   volumes and with the same commands. The port counts only when that start has it too.
   Without such a difference there is no extra start.
+- That start also lists the files on its volumes and waits, as the first one did, and
+  then drops the list. Its ports are so read after about the same time. Otherwise a port
+  that opens a second after ready would look like one that the image does not always open.
 - Two starts can share a random port by chance: with 26 of them about once in 50 runs.
   When the two starts did not have the same ports and a port is still in doubt, there
   is one more start. A third match by chance is very unlikely, unless the image has
@@ -417,8 +430,31 @@ code cannot show.
   image changed the folder too, the folder decides.
 - larxus stays silent when it cannot be sure: a process runs as root, the group or
   others may write, or the uid is not known. It does not see access lists.
-- Docker's clock and the clock of larxus can differ. The time when an image was
-  ready is therefore Docker's start time plus the time larxus waited.
+- To know what was written after ready, larxus lists the new image's volume when it
+  is ready, before the first command, and again after the stop. A file counts when
+  it is new or has another size or time. No clock is compared: Docker's archive has
+  times in whole seconds, so a file written at the start can have the same second as
+  ready. Whether it did changed from run to run.
+- A folder's time has whole seconds too. So a folder also counts as changed when a
+  file in it is new or gone, or when its time is not older than that of the file. The
+  file may then have been replaced, and the folder decides.
+- An overwrite with the same size shows only in the time. So larxus waits 1.1 seconds
+  after a complete list before it runs the commands. What they write then has a later
+  second than everything in the list. The tenth is for Linux, which takes file times
+  from a clock that can be some milliseconds late.
+- The accepted limits of that: what the image writes on its own can be missed until
+  the commands start. That is a write with the same size in the second of the write
+  before it, or one to a file that was not listed yet.
+- larxus lists and waits for the old image too, and does not use that list. Otherwise
+  the new image would have to live longer before larxus asks whether it still runs,
+  and a port that opens late could look different. A list of the old image that
+  breaks off changes nothing.
+- The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
+  Desktop when only the new image was listed. An image that exits by itself within
+  that time does not pass, old or new.
+- The image still runs while larxus lists its files. When a file shrinks meanwhile,
+  Docker's archive breaks off. larxus tries three times. After that it does not know
+  what was written, and `old data` is skipped unless it has a break or a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -658,6 +694,9 @@ code cannot show.
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
+  file that all may change. They wait for the start of a second first, so that this
+  write and ready fall into the same second in nearly every run.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do

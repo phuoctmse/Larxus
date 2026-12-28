@@ -77,6 +77,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `old data` no longer breaks at random for a file that the new image writes only
+  when it starts on an empty volume. Such a file counted as written later when the
+  image was ready within the same second. It is skipped when the files of the new
+  image keep changing while larxus lists them.
+- An image that exits by itself a few seconds after it is ready, for example because it
+  has no network, is no longer a break of `start` when the old image does the same.
+  larxus runs the old image once more before it blames the new one, and stops with exit
+  code 2 when both exit.
 - `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
   no `-write` and `-read` prints nothing on standard output on both images. They were
   ok before, although no data was checked. `old data` still says when the new image was

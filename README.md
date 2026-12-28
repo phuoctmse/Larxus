@@ -292,9 +292,10 @@ exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, 
 passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
 of several lines is not refused: it is split at the line ends too, into one command.
 
-The new image runs `-write` up to three times, apart from the starts for ports below:
-once from empty, once after its container is recreated, and once on the old image's
-data.
+Apart from the starts for ports below, the new image runs `-write` up to three times and
+the old image once. The new image runs it from empty, after its container is recreated,
+and on the old image's data. When the new image exited, the old one may run it a second
+time, on volumes of its own that are thrown away: larxus then looks whether it exits too.
 
 When only one image has a UDP port open, larxus starts that image once or twice more,
 from empty and with the same commands, to see whether it always opens that port.
@@ -370,14 +371,15 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Forty-two small images built `FROM scratch`: fourteen broken in one way each,
+- Forty-four small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read, one that stores its data under its host name, one that starts
-  slowly, five with UDP ports, two with a large file in the volume, one that only
-  changes the mode of a folder, one that is slow to answer, one that never answers,
-  one that deletes its data at start, one that looks for it in another file, three
-  that behave alike and must raise nothing (`e2e/`).
+  that all may read, two that write a file only on an empty volume, one that stores
+  its data under its host name, one that starts slowly, five with UDP ports, two with
+  a large file in the volume, one that only changes the mode of a folder, one that is
+  slow to answer, one that never answers, one that deletes its data at start, one that
+  looks for it in another file, three that behave alike and must raise nothing
+  (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
