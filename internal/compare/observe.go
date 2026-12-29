@@ -57,6 +57,7 @@ type Facts struct {
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
 	FilesAtReady   map[string]engine.File
+	KeptFromReady  map[string]Tally
 	FilesError     string
 	Strays         []Stray
 	Restarted      bool

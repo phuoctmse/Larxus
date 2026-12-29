@@ -49,6 +49,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   broke these checks. A `-read` that fails after `-read` and `-write` succeeded in
   the first run is still a break. A real break can now end with exit code 0, unless
   `-require` names the check.
+- `data placement` is not checked, not a break, when the `-write` command is not in
+  the new image and that image wrote nothing to the volume, also when readiness was
+  known. It asks for a command that both images have, as `recreate` does. It stays a
+  break when the old image wrote a file there before `-write` ran and kept it.
 - `old data` is not checked, not a break, when the new image fails on the data of an
   old image that was killed while it may still have been starting and that did not
   show that it could still read it. The same image could be a break against itself.

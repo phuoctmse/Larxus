@@ -103,6 +103,8 @@ func dockerfiles() map[string]string {
 		"wipes":    base + "ENV WIPE=1\n",
 		"renamed":  base + "ENV FILE=v2\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
+		"quiet":    base + "ENV QUIET=1\n",
+		"bare":     strings.Replace(base, "COPY app /bin/sh\n", "", 1) + "ENV QUIET=1\n",
 	}
 }
 
@@ -925,6 +927,29 @@ func TestStillBlamesWhatAGuessDoesNotExplain(t *testing.T) {
 			if _, details := breaksIn(report); !strings.Contains(details, test.mentionedAs) {
 				t.Errorf("breaks = %q, want them to mention %q", details, test.mentionedAs)
 			}
+		})
+	}
+}
+
+func TestAMissingWriteCommandIsNotLostData(t *testing.T) {
+	for _, test := range []struct {
+		oldName string
+		want    compare.Status
+		detail  string
+	}{
+		{"quiet", compare.Skip, "the -write command is not in the new image"},
+		{"base", compare.Break, "the new one wrote none there"},
+	} {
+		t.Run(test.oldName, func(t *testing.T) {
+			options := compareOptions(test.oldName, "bare")
+			options.Write, options.Health = []string{"/bin/sh", "-c", "/app put 42"}, []string{app, "ok"}
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectCheck(t, report, expected(placement, test.want, test.detail))
 		})
 	}
 }

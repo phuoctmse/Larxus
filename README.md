@@ -283,7 +283,9 @@ nothing expands variables in it.
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise larxus stops with exit
-code 2.
+code 2. When the new image lacks the `-write` command and wrote nothing to a volume,
+`data placement` is not checked. It stays a break when the old image wrote a file
+there before `-write` ran and kept it.
 
 In `-command`, `-ready`, `-write` and `-read`, these shell operators are refused with
 exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`,
@@ -371,14 +373,15 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Forty-four small images built `FROM scratch`: fourteen broken in one way each,
+- Forty-six small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, two that write a file only on an empty volume, one that stores
   its data under its host name, one that starts slowly, five with UDP ports, two with
   a large file in the volume, one that only changes the mode of a folder, one that is
   slow to answer, one that never answers, one that deletes its data at start, one that
-  looks for it in another file, three that behave alike and must raise nothing
+  looks for it in another file, two that write nothing at start, one of them
+  without a shell, three that behave alike and must raise nothing
   (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.

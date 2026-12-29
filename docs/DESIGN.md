@@ -139,14 +139,32 @@ code cannot show.
   placement` a skip then. Data that it wrote to another place stays a break. A
   `-write` command that is not in the new image makes it a skip without that advice,
   because `-ready` does not add it.
+- That missing command makes it a skip also when readiness was known: the new image
+  lost nothing, the command could not run. It stays a break when the old image wrote
+  to an emptied volume without `-write`: a file was there when the old image was ready,
+  before `-write` ran, and was still there after the stop. A `-write` that runs would
+  not add that file. A file that is gone after the stop, such as a process ID file,
+  does not count. A file that the image ships at that path does, because Docker copies
+  it into an empty volume and larxus cannot tell it apart.
+- After a guess the missing command is a skip even then, because a slow new image may
+  not have written its own files yet.
+- The accepted limits of that: a real break ends as "not checked" when the old image
+  writes on its own only after it is ready or only at the stop, when it replaces its
+  files under new names, or when larxus could not list them because they kept
+  changing. An old image that only creates an empty folder counts as writing nothing.
+- When the new image writes any new file of its own outside the volume, the missing
+  command still ends in a break, because data in another place is judged first. That
+  can be a false break.
 - A volume that shrank while another place grew by a similar amount stays a break of
   `data placement`, also after a failed `-write`: that rule needs files left in the
   volume and data that shows up outside. For an emptied volume, another place counts
   as holding the data when it is new or grew by at least 1 MB, the same places that the
   report then names.
 - `data placement` decides in this order: data moved out by size is a break; an emptied
-  volume with data in another place is a break; an emptied volume after a failed
-  `-write` and a guess is a skip; an emptied volume is a break.
+  volume with data in another place is a break; an emptied volume with a missing
+  `-write` command is a skip, or a break when readiness was known and the old image
+  wrote there on its own; an emptied volume after a failed `-write` and a guess is a
+  skip; an emptied volume is a break.
 - `recreate` decides in this order: the checks that need no command of the new image; a
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
@@ -445,10 +463,10 @@ code cannot show.
 - The accepted limits of that: what the image writes on its own can be missed until
   the commands start. That is a write with the same size in the second of the write
   before it, or one to a file that was not listed yet.
-- larxus lists and waits for the old image too, and does not use that list. Otherwise
-  the new image would have to live longer before larxus asks whether it still runs,
-  and a port that opens late could look different. A list of the old image that
-  breaks off changes nothing.
+- larxus lists and waits for the old image too. Otherwise the new image would have to
+  live longer before larxus asks whether it still runs, and a port that opens late
+  could look different. That list is only used when the `-write` command is not in the
+  new image, see Readiness.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
   Desktop when only the new image was listed. An image that exits by itself within
   that time does not pass, old or new.
@@ -697,6 +715,9 @@ code cannot show.
 - `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
   file that all may change. They wait for the start of a second first, so that this
   write and ready fall into the same second in nearly every run.
+- `quiet` and `bare` write no file of their own when they start. `bare` also has no
+  shell, so a `-write` command that runs a shell is missing there. Every other image
+  with a volume writes there at the start, which keeps the break.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
