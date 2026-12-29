@@ -43,6 +43,7 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 	}
 
 	begin := time.Now()
+
 	r.freeze(ctx, id)
 	err = r.takeListing(ctx, id, container.Mounts, facts)
 	thawErr := r.thaw(ctx, id)

@@ -3,6 +3,7 @@ package compare
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"path"
 	"strings"
@@ -17,7 +18,8 @@ type pausingDocker struct {
 	others                  *mortalDocker
 	pauseFails, unpauseFail bool
 	listingTakes            map[string]time.Duration
-	onListing               func()
+	interrupts              bool
+	interrupt               context.CancelFunc
 
 	mutex            sync.Mutex
 	paused           map[string]bool
@@ -111,8 +113,9 @@ func (f *pausingDocker) list(id string) {
 
 		time.Sleep(f.listingTakes[id])
 
-		if f.onListing != nil {
-			f.onListing()
+		if f.interrupts {
+			f.interrupt()
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 }
@@ -132,9 +135,13 @@ func (f *pausingDocker) stillPaused() []string {
 	return ids
 }
 
-func runPausing(ctx context.Context, t *testing.T, docker *pausingDocker, logf func(string, ...any)) (Report, error) {
+func runPausing(t *testing.T, docker *pausingDocker, logf func(string, ...any)) (Report, error) {
 	t.Helper()
-	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	docker.interrupt = cancel
 
 	client, err := engine.New(t.Context())
 	if err != nil {
@@ -151,8 +158,9 @@ func runPausing(ctx context.Context, t *testing.T, docker *pausingDocker, logf f
 
 func TestFilesAreListedWhilePaused(t *testing.T) {
 	docker := newPausingDocker(nil)
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
-	if _, err := runPausing(t.Context(), t, docker, t.Logf); err != nil {
+	if _, err := runPausing(t, docker, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,11 +184,13 @@ func TestListsWhileRunningWhenPauseFails(t *testing.T) {
 		said  int
 	)
 
-	report, err := runPausing(t.Context(), t, docker, func(_ string, args ...any) {
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	report, err := runPausing(t, docker, func(_ string, args ...any) {
 		mutex.Lock()
 		defer mutex.Unlock()
 
-		if len(args) == 1 && strings.Contains(args[0].(string), "could not pause") {
+		if strings.Contains(fmt.Sprint(args...), "could not pause") {
 			said++
 		}
 	})
@@ -198,8 +208,9 @@ func TestListsWhileRunningWhenPauseFails(t *testing.T) {
 func TestAContainerThatStaysPausedStopsTheRun(t *testing.T) {
 	docker := newPausingDocker(nil)
 	docker.unpauseFail = true
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
-	_, err := runPausing(t.Context(), t, docker, t.Logf)
+	_, err := runPausing(t, docker, t.Logf)
 	if err == nil || !strings.Contains(err.Error(), "could not unpause") {
 		t.Errorf("err = %v, want one about the pause", err)
 	}
@@ -207,13 +218,10 @@ func TestAContainerThatStaysPausedStopsTheRun(t *testing.T) {
 
 func TestInterruptedListingUnpauses(t *testing.T) {
 	docker := newPausingDocker(nil)
-	ctx, cancel := context.WithCancel(t.Context())
-	docker.onListing = func() {
-		cancel()
-		time.Sleep(100 * time.Millisecond)
-	}
+	docker.interrupts = true
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
-	_, err := runPausing(ctx, t, docker, t.Logf)
+	_, err := runPausing(t, docker, t.Logf)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want the interruption", err)
 	}
@@ -226,8 +234,9 @@ func TestInterruptedListingUnpauses(t *testing.T) {
 func TestTimePausedIsNotTimeLived(t *testing.T) {
 	docker := newPausingDocker(map[string]time.Duration{"new-1": time.Millisecond})
 	docker.listingTakes = map[string]time.Duration{"old-1": 1500 * time.Millisecond}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
-	if _, err := runPausing(t.Context(), t, docker, t.Logf); err != nil {
+	if _, err := runPausing(t, docker, t.Logf); err != nil {
 		t.Log(err)
 	}
 
