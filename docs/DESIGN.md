@@ -442,9 +442,34 @@ code cannot show.
   after a complete list before it runs the commands. What they write then has a later
   second than everything in the list. The tenth is for Linux, which takes file times
   from a clock that can be some milliseconds late.
-- The accepted limits of that: what the image writes on its own can be missed until
-  the commands start. That is a write with the same size in the second of the write
-  before it, or one to a file that was not listed yet.
+- larxus pauses the container while it lists, and unpauses it before the wait and
+  the commands. Otherwise a write during a long list counted as made before ready,
+  and a file that kept shrinking broke off Docker's archive, so write access was not
+  judged. Both hid a real break.
+- The wait after the list is not paused: the image gets the same running time as
+  before to open its ports.
+- Both images are paused, so that both run about equally long.
+- Time paused is not counted as time lived, so the old image is not taken to have
+  outlasted a new one that exited, only because listing its files took long. The
+  lifetime of an image that exits comes from Docker and keeps the pause, which only
+  makes larxus run the old one longer.
+- A HEALTHCHECK does not run while the container is paused. Docker then calls the
+  container unhealthy until the next check after it (tried with Docker 29.9.3).
+  larxus asks for the health only before the pause.
+- The pause does not touch `-timeout`, which ends before it, or `-stop-timeout`: the
+  container is unpaused before it is stopped. An interrupted run unpauses with its
+  own time limit and then removes the containers.
+- When Docker cannot pause, as rootless Docker on cgroup v1, or the container just
+  exited, larxus lists the files while it runs and says so in its progress lines.
+  When a container stays paused after the unpause failed, the run stops with an
+  error, because no command could run in it.
+- The accepted limits of that: a write with the same size in the second of the write
+  before it can be missed until the commands start. An image may take the pause for
+  a hang, for example one that watches its own processes with a time limit, and then
+  exit or restart them. Both images are paused, but the one with more data longer.
+  A kill of larxus during a list leaves a container paused; `larxus clean` removes
+  it.
+- Without a pause, a write during a long list counts as made before ready.
 - larxus lists and waits for the old image too, and does not use that list. Otherwise
   the new image would have to live longer before larxus asks whether it still runs,
   and a port that opens late could look different. A list of the old image that
@@ -452,8 +477,8 @@ code cannot show.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
   Desktop when only the new image was listed. An image that exits by itself within
   that time does not pass, old or new.
-- The image still runs while larxus lists its files. When a file shrinks meanwhile,
-  Docker's archive breaks off. larxus tries three times. After that it does not know
+- Without a pause, the image still runs while larxus lists its files. When a file
+  shrinks meanwhile, Docker's archive breaks off. larxus tries three times. After that it does not know
   what was written, and `old data` is skipped unless it has a break or a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
@@ -697,6 +722,10 @@ code cannot show.
 - `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
   file that all may change. They wait for the start of a second first, so that this
   write and ready fall into the same second in nearly every run.
+- `bulky`, `late` and `churning` keep large sparse files, which use no disk and make
+  the list long. `late` writes a file shortly after its second ready check, and
+  `churning` keeps shrinking a file. Without the pause both are missed; how surely
+  depends on how fast Docker streams the list.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do

@@ -352,6 +352,11 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
+- After an image is ready, larxus pauses its container while it lists the files on
+  its volumes, which takes long with much data. An image that takes such a stop for
+  a hang may exit. When Docker cannot pause, as rootless Docker on cgroup v1, the
+  image keeps running: a write during the list then counts as made before it was
+  ready, and `old data` can miss that the new image cannot write there.
 - `ports` leaves out ports from 32768 up. It does not tell IPv4 from IPv6.
 - When an image opens a UDP port on only some starts, `ports` may leave that port out,
   and names it then. It can also give a false break, even for an image against itself,

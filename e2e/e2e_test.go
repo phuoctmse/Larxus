@@ -64,6 +64,9 @@ func dockerfiles() map[string]string {
 		"open":     base + "ENV SHARED=1 OPEN=1\n",
 		"reader":   withoutShell + "ENV SHARED=1\nUSER 2000\n",
 		"once":     base + "ENV ONCE=1\n",
+		"bulky":    base + "ENV BULK=1\n",
+		"late":     ownedByOther + "ENV BULK=1 LATE=1\nUSER 2000\n",
+		"churning": ownedByOther + "ENV BULK=1 CHURN=1\nUSER 2000\n",
 		"onceuid":  ownedByOther + "ENV ONCE=1\nUSER 2000\n",
 		"nested":   nested,
 		"around":   nested + "VOLUME /data\n",
@@ -303,6 +306,20 @@ func TestFileWrittenBeforeReadyIsNoBreak(t *testing.T) {
 	options := compareOptions("once", "onceuid")
 	options.Ready = options.Read
 
+	checkBreaks(t, options, nil, "")
+}
+
+func TestFindsAWriteWhileTheFilesAreListed(t *testing.T) {
+	options := compareOptions("bulky", "late")
+	options.Ready = []string{app, "listening"}
+	options.Write, options.Read, options.Health = nil, nil, nil
+
+	checkBreaks(t, options, []string{oldData}, "cannot write to /data/zz (uid 1000")
+
+	options.New = imageRef("churning")
+	checkBreaks(t, options, []string{oldData}, "runs as uid 2000 and cannot write to /data")
+
+	options.New = imageRef("bulky")
 	checkBreaks(t, options, nil, "")
 }
 

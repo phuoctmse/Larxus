@@ -44,6 +44,7 @@ type Facts struct {
 	Started        bool
 	StartError     string
 	Lived          time.Duration
+	Frozen         time.Duration
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -165,7 +166,7 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 		err = r.readPorts(ctx, id, side, facts)
 	}
 
-	facts.Lived = time.Since(start.at)
+	facts.Lived = time.Since(start.at) - facts.Frozen
 
 	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
 	if err != nil {

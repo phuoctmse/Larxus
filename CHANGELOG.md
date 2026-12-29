@@ -81,6 +81,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when it starts on an empty volume. Such a file counted as written later when the
   image was ready within the same second. It is skipped when the files of the new
   image keep changing while larxus lists them.
+- `old data` no longer misses that the new image cannot write to the old data when
+  it wrote while larxus listed its files, or when its files kept changing then.
+  larxus now pauses each container for that list. When Docker cannot pause, it lists
+  while the image runs, as before.
 - An image that exits by itself a few seconds after it is ready, for example because it
   has no network, is no longer a break of `start` when the old image does the same.
   larxus runs the old image once more before it blames the new one, and stops with exit
