@@ -21,6 +21,7 @@ type pausingDocker struct {
 	interrupts              bool
 	interrupt               context.CancelFunc
 	patience                map[string]time.Duration
+	lateLooks               int
 
 	mutex            sync.Mutex
 	paused           map[string]bool
@@ -51,7 +52,7 @@ func (f *pausingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 
 		return
 	case "json":
-		if f.isPaused(id) {
+		if f.isPaused(id) || f.seemsPaused(id) {
 			reply(res, engine.Container{ID: id, State: engine.ContainerState{Running: true, Paused: true}})
 
 			return
@@ -113,6 +114,19 @@ func (f *pausingDocker) isPaused(id string) bool {
 	defer f.mutex.Unlock()
 
 	return f.paused[id] && !f.others.isDead(id)
+}
+
+func (f *pausingDocker) seemsPaused(id string) bool {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	if f.lateLooks == 0 || !f.others.isDead(id) {
+		return false
+	}
+
+	f.lateLooks--
+
+	return true
 }
 
 func (f *pausingDocker) list(id string) {
@@ -305,7 +319,7 @@ func TestExitDuringThePause(t *testing.T) {
 	)
 
 	docker := newPausingDocker(map[string]time.Duration{"new-1": life})
-	docker.listingTakes = map[string]time.Duration{"new-1": listing}
+	docker.listingTakes, docker.lateLooks = map[string]time.Duration{"new-1": listing}, 2
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
 
 	report, err := runPausing(t, docker, t.Logf)

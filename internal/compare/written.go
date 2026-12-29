@@ -79,9 +79,15 @@ func (r *runner) thaw(ctx context.Context, id string) error {
 		return nil
 	}
 
-	container, inspectErr := r.docker.Inspect(ctx, id)
-	if inspectErr == nil && !container.State.Paused {
-		return nil
+	for begin := time.Now(); time.Since(begin) < exitNoticeTime; {
+		container, inspectErr := r.docker.Inspect(ctx, id)
+		if inspectErr == nil && !container.State.Paused {
+			return nil
+		}
+
+		if pause(ctx, readyPollInterval) != nil {
+			break
+		}
 	}
 
 	return fmt.Errorf("could not unpause a container: %w", err)

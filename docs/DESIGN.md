@@ -539,7 +539,9 @@ code cannot show.
 - When Docker cannot pause, as rootless Docker on cgroup v1, or the container just
   exited, larxus lists the files while it runs and says so in its progress lines.
   When a container stays paused after the unpause failed, the run stops with an
-  error, because no command could run in it.
+  error, because no command could run in it. larxus looks for 2 seconds before that:
+  when the image was killed during the list, Docker notices it only after the list and
+  first says that the container is still paused.
 - The accepted limits of that: a write with the same size in the second of the write
   before it can be missed until the commands start. An old image that exits because of
   the pause ends the run with a `BaselineError`, so nothing is compared. An image that
