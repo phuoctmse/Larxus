@@ -44,7 +44,7 @@ Run all of these:
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 go vet -tags e2e ./...
 go test ./...
-go test -tags e2e -count=1 ./e2e
+go test -tags e2e -count=1 -timeout 18m ./e2e
 ```
 
 If you changed a script or a workflow, also run what the `scripts` job in

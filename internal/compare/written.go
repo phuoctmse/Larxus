@@ -67,8 +67,12 @@ func (r *runner) findWrittenData(
 		return err
 	}
 
+	kept := keptFromReady(facts.FilesAtReady, facts.Files)
+	facts.KeptFromReady = map[string]Tally{}
+
 	for _, volume := range r.options.Volumes {
 		facts.Volumes[volume] = tallyBelow(volume, facts.Files, mounts)
+		facts.KeptFromReady[volume] = tallyBelow(volume, kept, mounts)
 	}
 
 	strays, err := r.tallyStrays(ctx, id, mounts)
@@ -80,6 +84,17 @@ func (r *runner) findWrittenData(
 	slices.SortFunc(facts.Strays, func(a, b Stray) int { return cmp.Compare(b.Bytes, a.Bytes) })
 
 	return nil
+}
+
+func keptFromReady(atReady, after map[string]engine.File) map[string]engine.File {
+	kept := maps.Clone(after)
+	maps.DeleteFunc(kept, func(name string, _ engine.File) bool {
+		_, found := atReady[name]
+
+		return !found
+	})
+
+	return kept
 }
 
 func (r *runner) volumeFiles(

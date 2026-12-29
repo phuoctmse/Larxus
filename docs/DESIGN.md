@@ -139,18 +139,48 @@ code cannot show.
   placement` a skip then. Data that it wrote to another place stays a break. A
   `-write` command that is not in the new image makes it a skip without that advice,
   because `-ready` does not add it.
+- That missing command makes it a skip also when readiness was known: the new image
+  lost nothing, the command could not run. It stays a break when the old image wrote
+  to an emptied volume without `-write`: a file was there when the old image was ready,
+  before `-write` ran, and was still there after the stop. A `-write` that runs would
+  not add that file. A file that is gone after the stop, such as a process ID file,
+  does not count. A file that the image ships at that path does, because Docker copies
+  it into an empty volume and larxus cannot tell it apart.
+- After a guess the missing command is a skip even then, because a slow new image may
+  not have written its own files yet.
+- The accepted limits of that: a real break ends as "not checked" when the old image
+  writes on its own only after it is ready or only at the stop, when it replaces its
+  files under new names, or when larxus could not list them because they kept
+  changing. An old image that only creates an empty folder counts as writing nothing.
+- When the new image writes any new file of its own outside the volume, the missing
+  command still ends in a break, because data in another place is judged first. That
+  can be a false break.
 - A volume that shrank while another place grew by a similar amount stays a break of
   `data placement`, also after a failed `-write`: that rule needs files left in the
   volume and data that shows up outside. For an emptied volume, another place counts
   as holding the data when it is new or grew by at least 1 MB, the same places that the
   report then names.
 - `data placement` decides in this order: data moved out by size is a break; an emptied
-  volume with data in another place is a break; an emptied volume after a failed
-  `-write` and a guess is a skip; an emptied volume is a break.
+  volume with data in another place is a break; an emptied volume with a missing
+  `-write` command is a skip, or a break when readiness was known and the old image
+  wrote there on its own; an emptied volume after a failed `-write` and a guess is a
+  skip; an emptied volume is a break.
 - `recreate` decides in this order: the checks that need no command of the new image; a
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
   does not soften.
+- When the new image was ready by a guess and was killed at its first stop, the kill may
+  have broken its own data. A new image that then does not restart makes `recreate` a
+  skip, which still shows why it failed. It stays a break when `-read` answered in the
+  first run and `-write` did not fail, when the new image read the same back after the
+  restart and only then exited, and when it left no file in any volume, because then
+  the restart begins like the first run.
+- That rule is only for a restart that fails. An image that restarts and prints other
+  data had answered `-read` before, so it was ready in time. This keeps the main thing
+  `recreate` finds: data written outside the volume. `-fail-on-warning` changes nothing
+  here, because `recreate` does not look at warnings.
+- `old data` needs no such rule: it runs on the volumes of the old image, which the
+  kill of the new one did not touch.
 - `old data` decides in this order: a break that no guess explains; then files that
   cannot be written are a break; then a failure that a guess explains is a skip, first
   for a killed old image without proof, then for the new image; then the `-write` and
@@ -167,7 +197,8 @@ code cannot show.
   is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
   Without that success `old data` is skipped.
 - A break also stays when waiting cannot explain it: an image that exits, and
-  `-read` that succeeds but prints something else.
+  `-read` that succeeds but prints something else. The one exception is in `recreate`:
+  an exit on the restart, after a guess and a kill at the first stop, can be a skip.
 - A `-health` command that is missing in the new image stays a break, because waiting
   does not add it. This is only so when Docker's answer says that the command is
   missing and the container still runs. A program that the shell of `-health` cannot
@@ -187,11 +218,20 @@ code cannot show.
   - A slow new image without `-ready` that still keeps little in the volume while it
     unpacks other files can get a false break of `data placement`, because the sizes
     look like moved data.
-  - A new image that is killed while it sets up can still give a false break in
-    `recreate`, when it then does not restart or `-read` prints other data.
+  - A new image whose `-read` already answers while it is still setting up, and that
+    is killed then, can still give a false break in `recreate`. So can a `-read`
+    that succeeds without reading anything, such as `true`.
   - The old image is stopped once more after its restart, and larxus does not notice
     a kill at that stop. So `old data` can still be a false break, also for the same
     image on both sides, and also when the first stop was clean.
+  - Whatever stops the new image from restarting, such as an old lock file, ends as
+    "not checked" in `recreate` when it was killed after a guess, left a file in a
+    volume and did not show that it read its data. Images that ignore the stop signal
+    are common, and a run without `-ready` and `-read` is the default.
+  - A new image that stops at once on SIGTERM in the middle of its setup is not killed.
+    It can leave half-written data too, and still gets a break.
+  - A missing `-write` command, or a `-health` that passed in the first run, does not
+    count as proof that the image was ready.
 - When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
@@ -205,22 +245,40 @@ code cannot show.
 - One look is not enough. After an exit Docker said for up to 1.4 seconds that the
   container still runs, measured in 113 containers on a busy machine. larxus looks for
   2 seconds.
-- It looks that long only after `no such file or directory`. The other answer for a
-  missing command, `executable file not found`, comes from a search inside the
-  container, so an exit does not cause it. Docker gave it for a command that exists
-  only when a missing one ran in the container at the same time, which larxus never
-  does. A command given by its name is therefore reported as missing at once, also
-  when the image exits soon after.
-- The accepted limits of that: a missing command given as a path gets the same answer
-  as an exit, so larxus waits. This includes `/bin/sh`, which runs `-health`. If the
-  image exits within those 2 seconds, a missing `-ready` command is reported as an
-  exit. If only the new image lacks the `-write`, `-read` or `-health` command, larxus
-  looks 2 seconds longer at it than at the old one. When both images exit at about
-  that time, the extra run of the old image below shows it.
-- Docker has other answers for an exit, such as `procReady not received`, `error
-  executing setns process`, or an exit code without any text. After those larxus looks
-  only once, as after any answer. So when Docker reports the exit late, `-write`,
-  `-read` or `-health` can count as a command that failed, and the exit is not named.
+- While the `-ready` command cannot be started, larxus looks that long only after
+  `no such file or directory`. A `-ready` that only says "not yet" is asked again
+  without that wait.
+- Docker has other answers for an exit during `-write`, `-read` or `-health`, such as
+  `procReady not received`, `error executing setns process`, or an exit code without
+  any text. A command that fails for its own reason can look the same. So after every
+  failed one, also when Docker returns an error instead of a result, larxus looks for
+  2 seconds before it reports the failure. If the container still runs, the failure
+  stands.
+- A second `-write` often fails on its own, such as `mkdir` of a folder that is there.
+  Only the new image runs it, so a longer look there could blame it alone for an exit
+  that both images have. So larxus waits for it only when its failure is used: never
+  after the recreate, and on the old data only when the `-write` after the recreate
+  passed. It still waits after `no such file or directory` or an error from Docker.
+- The one exception is `executable file not found`. That answer comes from a search
+  inside the container, so an exit does not cause it. Docker gave it for a command
+  that exists only when a missing one ran in the container at the same time, which
+  larxus never does. A command that Docker starts directly and that is given by its
+  name is therefore reported as missing at once, also when the image exits soon
+  after. `-health` always runs through `/bin/sh`, and so does `sh -c` in `-write` and
+  `-read`. There the shell answers `not found`, and larxus waits.
+- The accepted limits of that:
+  - A run with a command that really fails takes up to 2 seconds longer each time
+    larxus looks at the container after its commands. The image runs that much longer,
+    so it can also write that much more before it is stopped. A new image with a
+    failing command so runs longer than the old one.
+  - An image that exits by itself within 2 seconds after a failed command is reported
+    as an exit. When both images exit at about that time in their first run, the extra
+    run of the old image below shows it. It does not follow a later run.
+  - After the recreate, an exit that Docker reports late while the second `-write`
+    runs, and that left only an exit code, is not named.
+  - A missing command given as a path gets the same answer as an exit, so larxus waits.
+    This includes `/bin/sh`, which runs `-health`. If the image exits within those 2
+    seconds, a missing `-ready` command is reported as an exit.
 - An image can still exit after it became ready, while larxus runs its commands.
   Docker then answers with an error that does not say why. So larxus looks at the
   container after the commands, and an exit counts as a failed start, restart or
@@ -445,10 +503,10 @@ code cannot show.
 - The accepted limits of that: what the image writes on its own can be missed until
   the commands start. That is a write with the same size in the second of the write
   before it, or one to a file that was not listed yet.
-- larxus lists and waits for the old image too, and does not use that list. Otherwise
-  the new image would have to live longer before larxus asks whether it still runs,
-  and a port that opens late could look different. A list of the old image that
-  breaks off changes nothing.
+- larxus lists and waits for the old image too. Otherwise the new image would have to
+  live longer before larxus asks whether it still runs, and a port that opens late
+  could look different. That list is only used when the `-write` command is not in the
+  new image, see Readiness.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
   Desktop when only the new image was listed. An image that exits by itself within
   that time does not pass, old or new.
@@ -709,6 +767,8 @@ code cannot show.
   the command connects to the port, so larxus waits as long as it takes. One case does
   depend on it: when only the new image is slow and there is no `-ready`, the old image
   must open its port within the settle time. It does nothing slow before that.
+- `halfway` is like `slow`, but leaves a mark in the volume while it sets up, and does
+  not start on data that has an unfinished one.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
@@ -717,6 +777,9 @@ code cannot show.
 - `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
   file that all may change. They wait for the start of a second first, so that this
   write and ready fall into the same second in nearly every run.
+- `quiet` and `bare` write no file of their own when they start. `bare` also has no
+  shell, so a `-write` command that runs a shell is missing there. Every other image
+  with a volume writes there at the start, which keeps the break.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
@@ -746,6 +809,10 @@ code cannot show.
   the matrix, so a skipped matrix job would not report the name that the ruleset
   requires. A skipped plain job reports its name, and counts as passed.
 - macOS is skipped on pull requests only while the repository is private.
+- The end-to-end tests take almost 10 minutes on the runners, which is also the default
+  limit of `go test`. So the `e2e` jobs, here and in `release.yml`, may take 20 minutes,
+  and the command names its own limit of 18. `go test` then stops a test that hangs
+  before the job is stopped, and prints which one it was.
 
 ## Releases
 
