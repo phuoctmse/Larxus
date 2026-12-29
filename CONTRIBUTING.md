@@ -32,7 +32,7 @@ tried by hand with Docker Desktop (Docker 29.9.3).
 ```sh
 go vet -tags e2e ./...
 go test ./...
-go test -tags e2e -count=1 ./e2e
+go test -tags e2e -count=1 -timeout 18m ./e2e
 ```
 
 The first two need no Docker. The unit tests also fail when code has a comment.

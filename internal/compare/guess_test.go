@@ -319,6 +319,8 @@ func TestJudgePlacementWhenReadinessIsAGuess(t *testing.T) {
 	broke := Check{Status: Break, Detail: lost}
 	unsure := Check{Status: Skip, Detail: lost + "; the -write command failed on the new image" + mayNotHaveStarted}
 	wroteNothing := func(seen *situation) { seen.newFacts.Volumes = nil }
+	writeMissing := func(seen *situation) { seen.newFacts.Write = missing() }
+	notRun := Check{Status: Skip, Detail: "the -write command is not in the new image; use one that both images have"}
 
 	expectGuesses(t, checkPlacement, []guessCase{
 		unsureWhenNewGuessed("the write command failed", all(wroteNothing, writeFailedAtFirst), broke, unsure),
@@ -326,9 +328,23 @@ func TestJudgePlacementWhenReadinessIsAGuess(t *testing.T) {
 		sameFor("there is no -write", all(wroteNothing, func(seen *situation) {
 			seen.oldFacts.Write, seen.newFacts.Write = Probe{}, Probe{}
 		}), broke),
-		unsureWhenNewGuessed("the write command is missing",
-			all(wroteNothing, func(seen *situation) { seen.newFacts.Write = missing() }), broke,
-			Check{Status: Skip, Detail: "the -write command is not in the new image; use one that both images have"}),
+		sameFor("the write command is missing", all(wroteNothing, writeMissing), notRun),
+		unsureWhenNewGuessed("the write command is missing, and the old image wrote there on its own",
+			all(wroteNothing, writeMissing, func(seen *situation) {
+				seen.oldFacts.KeptFromReady = map[string]Tally{"/data": wrote(1)}
+			}), broke, notRun),
+		sameFor("the write command is missing, and both wrote to another volume on their own",
+			all(writeMissing, func(seen *situation) {
+				seen.options.Volumes = []string{"/data", "/other"}
+				seen.oldFacts.Volumes = map[string]Tally{"/data": wrote(3), "/other": wrote(1)}
+				seen.newFacts.Volumes = map[string]Tally{"/other": wrote(1)}
+				seen.oldFacts.KeptFromReady = map[string]Tally{"/other": wrote(1)}
+			}), notRun),
+		sameFor("the write command is missing, and the data went elsewhere",
+			all(wroteNothing, writeMissing, func(seen *situation) {
+				seen.newFacts.Strays = []Stray{{Path: "/var/db", Tally: wrote(2)}}
+			}), Check{Status: Break, Detail: lost + "; it wrote to /var/db (2 files, 10 B) instead, " +
+				"which is deleted with the container"}),
 		sameFor("the data went elsewhere", all(wroteNothing, writeFailedAtFirst, func(seen *situation) {
 			seen.newFacts.Strays = []Stray{{Path: "/var/db", Tally: wrote(2)}}
 		}), Check{Status: Break, Detail: lost + "; it wrote to /var/db (2 files, 10 B) instead, " +

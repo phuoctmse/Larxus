@@ -28,6 +28,7 @@ type leavingDocker struct {
 
 	during    string
 	answer    string
+	exitCode  int
 	lateLooks int
 	leaving   bool
 }
@@ -52,11 +53,22 @@ func (f *leavingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	case "start":
 		if id == f.dies+"."+f.during {
 			f.leave()
+
+			if f.exitCode != 0 {
+				return
+			}
+
 			http.Error(res, `{"message":"`+f.answer+`"}`, http.StatusBadRequest)
 
 			return
 		}
 	case "json":
+		if id == f.dies+"."+f.during && f.exitCode != 0 {
+			fmt.Fprintf(res, `{"ExitCode":%d}`, f.exitCode)
+
+			return
+		}
+
 		if id == f.dies {
 			f.look()
 		}
@@ -97,7 +109,7 @@ func (f *leavingDocker) look() {
 
 type exitCase struct {
 	dies, during, check, detail string
-	lateLooks                   int
+	lateLooks, exitCode         int
 }
 
 func (test exitCase) String() string {
@@ -116,7 +128,7 @@ func alsoSeenLate(cases []exitCase) []exitCase {
 func (test exitCase) serve(t *testing.T, answer string) string {
 	t.Helper()
 
-	docker := &leavingDocker{during: test.during, answer: answer, lateLooks: test.lateLooks}
+	docker := &leavingDocker{during: test.during, answer: answer, exitCode: test.exitCode, lateLooks: test.lateLooks}
 	docker.dies, docker.created = test.dies, map[string]int{}
 
 	return serveAsDocker(t, docker)
