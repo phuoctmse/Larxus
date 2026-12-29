@@ -273,7 +273,8 @@ succeed in the first run, or when the new image fails on data of an old image th
 was killed and did not show that it could still read it. These stay breaks: a
 failure after `-read` and `-write` succeeded in the first run, a new image that
 exits, a `-health` command that is not in the image, and old files that its user
-cannot write.
+cannot write. When `-read` fails on old data and the break stays, the report still
+says that the image may not have finished starting.
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
