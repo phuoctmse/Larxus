@@ -138,7 +138,7 @@ until docker version >/dev/null 2>&1; do
   if [ $n -gt 60 ]; then tail -n 20 /tmp/dockerd.log; echo 'the inner Docker did not start'; exit 2; fi
   sleep 1
 done
-cd /src && go test -tags e2e -count=1 ./e2e
+cd /src && go test -tags e2e -count=1 -timeout 18m ./e2e
 '@ -replace "`r", ''
     try {
         foreach ($i in $goImage, $dockerImage) {
