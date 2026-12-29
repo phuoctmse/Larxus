@@ -110,6 +110,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names the lines that are
   missing, up to four, or one that is too many. It showed only the first line of the new answer.
+- When a `-write`, `-read` or `-health` command fails, the report leaves out the lines
+  that the same command also printed when it succeeded, and shows the first one that is
+  left. It showed only the first line, often a warning that hid the reason. Without
+  `-ready` and without a `HEALTHCHECK`, a failed `-read` of `old data` that is a break
+  also says that the new image may not have finished starting.
 - Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
   an old image that may still be starting. When it has no open port, or is killed when
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so

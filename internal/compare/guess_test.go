@@ -233,7 +233,8 @@ func TestJudgeOldDataWhenTheNewReadinessIsAGuess(t *testing.T) {
 	}
 
 	expectGuesses(t, checkOldData, []guessCase{
-		sameFor("the read command fails after a good first run", readFailsOnOldData, broke(readBroke)),
+		unsureWhenNewGuessed("the read command fails after a good first run", readFailsOnOldData,
+			broke(readBroke), broke(readBroke+mayNotHaveStarted)),
 		sameFor("the write command fails after a good first run", writeFailsOnOldData, broke(writeBroke)),
 		unsureWhenNewGuessed("the read command fails, also in the first run",
 			all(readFailsOnOldData, readFailedAtFirst),
@@ -282,7 +283,8 @@ func TestJudgeOldDataAfterAKillWithAGuess(t *testing.T) {
 		unsureWhenOldGuessed("the new image does not start, the old one read other data",
 			kill(exitsOnOldData, func(seen *situation) { seen.oldFacts.ReadAgain = answered("0") }),
 			broke(exitBroke), exitUnsure),
-		sameFor("the read command fails after a good first run", kill(readFailsOnOldData), broke(readBroke)),
+		unsureWhenNewGuessed("the read command fails after a good first run", kill(readFailsOnOldData),
+			broke(readBroke), broke(readBroke+mayNotHaveStarted)),
 		sameFor("the write command fails after a good first run", kill(writeFailsOnOldData), broke(writeBroke)),
 		{
 			"the read command fails, also in the first run", kill(readFailsOnOldData, readFailedAtFirst),
