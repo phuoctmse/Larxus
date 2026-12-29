@@ -80,7 +80,8 @@ func TestReleaseRefusesPlusTag(t *testing.T) {
 	_, first, _ := strings.Cut(release, "\n  on-master:\n")
 	first, _, _ = strings.Cut(first, "\n  test:\n")
 
-	if !strings.Contains(first, `if [[ "$GITHUB_REF_NAME" == *+* ]]; then`) {
+	refusal := regexp.MustCompile(`if \[\[ "\$GITHUB_REF_NAME" == \*\+\* \]\]; then\n(?: +echo .*\n)* +exit 1\n +fi\n`)
+	if !refusal.MatchString(first + "\n") {
 		t.Error(`on-master must refuse a tag with "+", which Docker refuses`)
 	}
 }

@@ -209,7 +209,8 @@ compares get neither the socket nor a host folder, and no network unless you pas
 larxus reads its own environment, not your shell's. To pass a value without writing
 it into the command, give it to both: `docker run -e NAME ... "$LARXUS" -e NAME`.
 
-In Git Bash on Windows, write `-v //var/run/docker.sock:/var/run/docker.sock`.
+In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first, as for the binary, or it
+turns `/data` into a Windows path.
 
 ## Build and run
 
