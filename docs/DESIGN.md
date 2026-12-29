@@ -147,6 +147,10 @@ code cannot show.
 - `data placement` decides in this order: data moved out by size is a break; an emptied
   volume with data in another place is a break; an emptied volume after a failed
   `-write` and a guess is a skip; an emptied volume is a break.
+- `recreate` decides in this order: the checks that need no command of the new image; a
+  missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
+  a skip after a guess; then changed, empty and other answers are judged, which a guess
+  does not soften.
 - When the new image was ready by a guess and was killed at its first stop, the kill may
   have broken its own data. A new image that then does not restart makes `recreate` a
   skip, which still shows why it failed. It stays a break when `-read` answered in the
@@ -159,10 +163,6 @@ code cannot show.
   here, because `recreate` does not look at warnings.
 - `old data` needs no such rule: it runs on the volumes of the old image, which the
   kill of the new one did not touch.
-- `recreate` decides in this order: the checks that need no command of the new image; a
-  missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
-  a skip after a guess; then changed, empty and other answers are judged, which a guess
-  does not soften.
 - `old data` decides in this order: a break that no guess explains; then files that
   cannot be written are a break; then a failure that a guess explains is a skip, first
   for a killed old image without proof, then for the new image; then the `-write` and
@@ -179,7 +179,8 @@ code cannot show.
   is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
   Without that success `old data` is skipped.
 - A break also stays when waiting cannot explain it: an image that exits, and
-  `-read` that succeeds but prints something else.
+  `-read` that succeeds but prints something else. The one exception is in `recreate`:
+  an exit on the restart, after a guess and a kill at the first stop, can be a skip.
 - A `-health` command that is missing in the new image stays a break, because waiting
   does not add it. This is only so when Docker's answer says that the command is
   missing and the container still runs. A program that the shell of `-health` cannot
@@ -202,12 +203,17 @@ code cannot show.
   - A new image whose `-read` already answers while it is still setting up, and that
     is killed then, can still give a false break in `recreate`. So can a `-read`
     that succeeds without reading anything, such as `true`.
-  - A new image without a readiness signal that ignores the stop signal, cannot restart
-    because it kept data outside the volume, and has no answer of `-read` from its
-    first run, ends as "not checked" in `recreate`.
   - The old image is stopped once more after its restart, and larxus does not notice
     a kill at that stop. So `old data` can still be a false break, also for the same
     image on both sides, and also when the first stop was clean.
+  - Whatever stops the new image from restarting, such as an old lock file, ends as
+    "not checked" in `recreate` when it was killed after a guess, left a file in a
+    volume and did not show that it read its data. Images that ignore the stop signal
+    are common, and a run without `-ready` and `-read` is the default.
+  - A new image that stops at once on SIGTERM in the middle of its setup is not killed.
+    It can leave half-written data too, and still gets a break.
+  - A missing `-write` command, or a `-health` that passed in the first run, does not
+    count as proof that the image was ready.
 - When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
