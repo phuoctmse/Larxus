@@ -147,6 +147,18 @@ code cannot show.
 - `data placement` decides in this order: data moved out by size is a break; an emptied
   volume with data in another place is a break; an emptied volume after a failed
   `-write` and a guess is a skip; an emptied volume is a break.
+- When the new image was ready by a guess and was killed at its first stop, the kill may
+  have broken its own data. A new image that then does not restart makes `recreate` a
+  skip, which still shows why it failed. It stays a break when `-read` answered in the
+  first run and `-write` did not fail, when the new image read the same back after the
+  restart and only then exited, and when it left no file in any volume, because then
+  the restart begins like the first run.
+- That rule is only for a restart that fails. An image that restarts and prints other
+  data had answered `-read` before, so it was ready in time. This keeps the main thing
+  `recreate` finds: data written outside the volume. `-fail-on-warning` changes nothing
+  here, because `recreate` does not look at warnings.
+- `old data` needs no such rule: it runs on the volumes of the old image, which the
+  kill of the new one did not touch.
 - `recreate` decides in this order: the checks that need no command of the new image; a
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
@@ -187,8 +199,12 @@ code cannot show.
   - A slow new image without `-ready` that still keeps little in the volume while it
     unpacks other files can get a false break of `data placement`, because the sizes
     look like moved data.
-  - A new image that is killed while it sets up can still give a false break in
-    `recreate`, when it then does not restart or `-read` prints other data.
+  - A new image whose `-read` already answers while it is still setting up, and that
+    is killed then, can still give a false break in `recreate`. So can a `-read`
+    that succeeds without reading anything, such as `true`.
+  - A new image without a readiness signal that ignores the stop signal, cannot restart
+    because it kept data outside the volume, and has no answer of `-read` from its
+    first run, ends as "not checked" in `recreate`.
   - The old image is stopped once more after its restart, and larxus does not notice
     a kill at that stop. So `old data` can still be a false break, also for the same
     image on both sides, and also when the first stop was clean.
@@ -689,6 +705,8 @@ code cannot show.
   the command connects to the port, so larxus waits as long as it takes. One case does
   depend on it: when only the new image is slow and there is no `-ready`, the old image
   must open its port within the settle time. It does nothing slow before that.
+- `halfway` is like `slow`, but leaves a mark in the volume while it sets up, and does
+  not start on data that has an unfinished one.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
