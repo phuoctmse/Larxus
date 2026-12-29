@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
@@ -10,7 +11,7 @@ import (
 func readText(t *testing.T, name string) string {
 	t.Helper()
 
-	text, err := os.ReadFile(name)
+	text, err := fs.ReadFile(os.DirFS("."), name)
 	if err != nil {
 		t.Fatal(err)
 	}
