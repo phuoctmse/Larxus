@@ -360,7 +360,8 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
   its volumes, which takes long with much data. An image that takes such a stop for
   a hang may exit. When the old image does so too, the run stops with exit code `2`.
   A port that opens some seconds after ready can be missed; a `-ready` that checks the
-  port avoids that. When Docker cannot pause, as rootless Docker on cgroup v1, the
+  port avoids that. So can an exit that comes only after the image has run some more
+  seconds. When Docker cannot pause, as rootless Docker on cgroup v1, the
   image keeps running: a write during the list then counts as made before it was
   ready, and `old data` can miss that the new image cannot write there.
 - `ports` leaves out ports from 32768 up. It does not tell IPv4 from IPv6.

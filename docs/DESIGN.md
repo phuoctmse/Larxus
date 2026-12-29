@@ -554,8 +554,11 @@ code cannot show.
   could look different. That list is only used when the `-write` command is not in the
   new image, see Readiness.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
-  Desktop when only the new image was listed. An image that exits by itself within
-  that time does not pass, old or new.
+  Desktop when only the new image was listed. An image that exits at a fixed time
+  within that list does not pass, old or new. One that has to run some more seconds
+  first, for example to retry five times, now gets only the time after the list. With
+  much data `start` can miss such an exit, which it found without the pause. With
+  little data it is missed either way.
 - Without a pause, the image still runs while larxus lists its files. When a file
   shrinks meanwhile, Docker's archive breaks off. larxus tries three times. After that
   it does not know what was written, and `old data` is skipped unless it has a break or

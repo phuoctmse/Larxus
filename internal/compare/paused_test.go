@@ -22,6 +22,7 @@ type pausingDocker struct {
 	interrupt               context.CancelFunc
 	patience                map[string]time.Duration
 	lateLooks               int
+	diesAtPause             string
 
 	mutex            sync.Mutex
 	paused           map[string]bool
@@ -77,6 +78,13 @@ func (f *pausingDocker) pause(res http.ResponseWriter, id string) {
 
 	if f.pauseFails {
 		http.Error(res, `{"message":"cannot pause this container"}`, http.StatusInternalServerError)
+
+		return
+	}
+
+	if id == f.diesAtPause {
+		f.others.die(id)
+		http.Error(res, `{"message":"container `+id+` is not running"}`, http.StatusConflict)
 
 		return
 	}
@@ -309,6 +317,21 @@ func TestExitOverThePause(t *testing.T) {
 				t.Errorf("%s: err = %v, checks %+v", test.name, err, report.Checks)
 			}
 		})
+	}
+}
+
+func TestExitBeforePause(t *testing.T) {
+	docker := newPausingDocker(map[string]time.Duration{})
+	docker.listingTakes = map[string]time.Duration{"new-1": 100 * time.Millisecond}
+	docker.patience = map[string]time.Duration{"new-1": time.Millisecond}
+	docker.diesAtPause = "old-3"
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
+
+	report, err := runPausing(t, docker, t.Logf)
+
+	_, baseline := errors.AsType[*BaselineError](err)
+	if !baseline || !strings.Contains(err.Error(), "became ready, then exited with code 1") {
+		t.Errorf("err = %v, want a baseline error with the exit code\n%+v", err, report.Checks)
 	}
 }
 

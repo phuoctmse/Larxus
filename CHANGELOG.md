@@ -98,7 +98,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   while the image runs, as before. An image that exits because of the pause is not a
   break when the old image does the same: the run stops with exit code 2. With much
   data, `ports` can now miss a port that opens some seconds after ready, unless
-  `-ready` checks it.
+  `-ready` checks it, and `start` an exit that comes only after the image has run
+  some more seconds.
 - An image that exits by itself a few seconds after it is ready, for example because it
   has no network, is no longer a break of `start` when the old image does the same.
   larxus runs the old image once more before it blames the new one, and stops with exit
