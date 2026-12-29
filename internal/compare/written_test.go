@@ -1,6 +1,8 @@
 package compare
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/phuoctmse/larxus/internal/engine"
@@ -31,5 +33,21 @@ func TestTallyLeavesOutTheMountsBelow(t *testing.T) {
 		if got := tallyBelow(test.place, found, mounts); got != test.want {
 			t.Errorf("%s: tally of %v = %+v, want %+v", test.source, test.files, got, test.want)
 		}
+	}
+}
+
+func TestKeptFromReady(t *testing.T) {
+	t.Parallel()
+
+	atReady := map[string]engine.File{
+		"/data": {Folder: true}, "/data/db": {}, "/data/pid": {},
+	}
+	after := map[string]engine.File{
+		"/data": {Folder: true}, "/data/db": {Bytes: 10}, "/data/written": {},
+	}
+
+	got := slices.Sorted(maps.Keys(keptFromReady(atReady, after)))
+	if want := []string{"/data", "/data/db"}; !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
 	}
 }

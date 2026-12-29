@@ -76,7 +76,7 @@ func judgePlacement(oldFacts, newFacts Facts, options Options) Check {
 	if len(emptied)+len(moved) > 0 {
 		check := checkf(checkPlacement, Break, "%s", describeLoss(emptied, moved, places))
 		if len(moved) == 0 && !slices.ContainsFunc(places, place.mayHoldMovedData) {
-			return judgeLostData(check, newFacts, options)
+			return judgeLostData(check, oldFacts, newFacts, options)
 		}
 
 		return check
@@ -122,7 +122,7 @@ func judgeKeptPlacement(oldFacts Facts, volumes []string, places []place) Check 
 	}
 }
 
-func judgeLostData(check Check, newFacts Facts, options Options) Check {
+func judgeLostData(check Check, oldFacts, newFacts Facts, options Options) Check {
 	if !newFacts.Write.Ran || newFacts.Write.OK {
 		return check
 	}
@@ -130,7 +130,7 @@ func judgeLostData(check Check, newFacts Facts, options Options) Check {
 	hint := readinessHint(newFacts, options)
 
 	switch {
-	case hint != "" && newFacts.Write.CommandMissing:
+	case newFacts.Write.CommandMissing && (hint != "" || !wroteOnItsOwn(oldFacts, newFacts, options.Volumes)):
 		return checkf(checkPlacement, Skip,
 			"the -write command is not in the new image; use one that both images have")
 	case hint != "":
@@ -138,6 +138,12 @@ func judgeLostData(check Check, newFacts Facts, options Options) Check {
 	}
 
 	return unsure(check, hint)
+}
+
+func wroteOnItsOwn(oldFacts, newFacts Facts, volumes []string) bool {
+	return slices.ContainsFunc(volumes, func(volume string) bool {
+		return newFacts.Volumes[volume].Files == 0 && oldFacts.KeptFromReady[volume].Files > 0
+	})
 }
 
 func shorten(places []string) []string {

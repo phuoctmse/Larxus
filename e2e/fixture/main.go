@@ -256,11 +256,23 @@ func prepare(folder string) error {
 		}
 	}
 
-	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
+	if err := markStarted(folder); err != nil {
 		return err
 	}
 
 	return setUpSlowly()
+}
+
+func markStarted(folder string) error {
+	if os.Getenv("QUIET") != "" {
+		return nil
+	}
+
+	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
+		return err
+	}
+
+	return nil
 }
 
 func setUpSlowly() error {
