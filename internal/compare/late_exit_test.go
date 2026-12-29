@@ -1,7 +1,9 @@
 package compare
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path"
 	"strings"
@@ -54,6 +56,10 @@ func TestNewImageSeenLateAfterAFailure(t *testing.T) {
 			{dies: "new-3", during: "set", check: checkOldData, detail: onOldData},
 			{dies: "new-3", during: "get", check: checkOldData, detail: onOldData},
 		} {
+			if answer.exitCode != 0 && test.dies == "new-2" && test.during == "set" {
+				continue
+			}
+
 			test.lateLooks, test.exitCode = 1, answer.exitCode
 			name := answer.name + ": " + test.String()
 
@@ -129,14 +135,17 @@ func TestFailureInARunningContainer(t *testing.T) {
 	})
 }
 
-type lookCounter struct{ looks atomic.Int32 }
+type lookCounter struct {
+	looks     atomic.Int32
+	exitsFrom int32
+}
 
 func (f *lookCounter) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	res.Header().Set("Api-Version", "1.47")
 
 	if path.Base(req.URL.Path) == "json" {
-		f.looks.Add(1)
-		reply(res, engine.Container{State: engine.ContainerState{Running: true}})
+		running := f.looks.Add(1) != f.exitsFrom
+		reply(res, engine.Container{State: engine.ContainerState{Running: running}})
 	}
 }
 
@@ -168,6 +177,84 @@ func TestNoWaitWithoutASignOfAnExit(t *testing.T) {
 		if looks := fake.looks.Load(); looks != 1 {
 			t.Errorf("%s: %d looks, want 1", test.name, looks)
 		}
+	}
+}
+
+func TestWaitsWhenTheCommandItselfSaysNotFound(t *testing.T) {
+	fake := &lookCounter{exitsFrom: 2}
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, fake))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: client}
+	said := Probe{Ran: true, Output: notFound}
+
+	container, err := run.inspectAfter(t.Context(), "id", nil, said)
+	if err != nil || container.State.Running || fake.looks.Load() != 2 {
+		t.Errorf("running = %t after %d looks, %v, want the exit", container.State.Running, fake.looks.Load(), err)
+	}
+}
+
+func TestLivedLeavesOutTheLongerLook(t *testing.T) {
+	test := exitCase{dies: "new-1", during: "get", lateLooks: neverSeen, exitCode: 1}
+	t.Setenv("DOCKER_HOST", test.serve(t, ""))
+
+	client, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: client, options: Options{Read: []string{"get"}, Timeout: time.Minute}, logf: t.Logf}
+
+	var facts Facts
+
+	_, err = run.lookAtRunning(t.Context(), "new-1", subject{image: "new", id: "new"}, &facts)
+	if err != nil || !facts.Started || facts.Lived >= exitNoticeTime {
+		t.Errorf("started = %t, lived %s, %v, want less than %s", facts.Started, facts.Lived, err, exitNoticeTime)
+	}
+}
+
+type secondWriteFails struct{ mortal *mortalDocker }
+
+func (f secondWriteFails) ServeHTTP(res http.ResponseWriter, req *http.Request) {
+	id, call := path.Base(path.Dir(req.URL.Path)), path.Base(req.URL.Path)
+
+	switch {
+	case call == "exec" && (id == "new-2" || id == "new-3"):
+		var command creation
+		if err := json.NewDecoder(req.Body).Decode(&command); err == nil && command.Cmd[0] == "put" {
+			fmt.Fprint(res, `{"Id":"refused"}`)
+
+			return
+		}
+	case call == "start" && id == "refused":
+		return
+	case call == "json" && id == "refused":
+		fmt.Fprint(res, `{"ExitCode":1}`)
+
+		return
+	default:
+	}
+
+	f.mortal.ServeHTTP(res, req)
+}
+
+func TestSecondWriteFailsAndBothExitSoon(t *testing.T) {
+	const life = 1500 * time.Millisecond
+
+	mortal := newMortalDocker(map[string]time.Duration{"old-2": life, "new-2": life, "new-3": life})
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, secondWriteFails{mortal}))
+
+	report, err := runOldAndNew(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(Break) != 0 {
+		t.Errorf("want no break: %+v", report.Checks)
 	}
 }
 

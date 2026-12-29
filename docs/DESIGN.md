@@ -214,18 +214,28 @@ code cannot show.
   failed one, also when Docker returns an error instead of a result, larxus looks for
   2 seconds before it reports the failure. If the container still runs, the failure
   stands.
+- A second `-write` often fails on its own, such as `mkdir` of a folder that is there.
+  Only the new image runs it, so a longer look there could blame it alone for an exit
+  that both images have. So larxus waits for it only when its failure is used: never
+  after the recreate, and on the old data only when the `-write` after the recreate
+  passed. It still waits after `no such file or directory` or an error from Docker.
 - The one exception is `executable file not found`. That answer comes from a search
   inside the container, so an exit does not cause it. Docker gave it for a command
   that exists only when a missing one ran in the container at the same time, which
-  larxus never does. A command given by its name is therefore reported as missing at
-  once, also when the image exits soon after.
+  larxus never does. A command that Docker starts directly and that is given by its
+  name is therefore reported as missing at once, also when the image exits soon
+  after. `-health` always runs through `/bin/sh`, and so does `sh -c` in `-write` and
+  `-read`. There the shell answers `not found`, and larxus waits.
 - The accepted limits of that:
   - A run with a command that really fails takes up to 2 seconds longer each time
     larxus looks at the container after its commands. The image runs that much longer,
-    so it can also write that much more before it is stopped.
+    so it can also write that much more before it is stopped. A new image with a
+    failing command so runs longer than the old one.
   - An image that exits by itself within 2 seconds after a failed command is reported
-    as an exit. When both images exit at about that time, the extra run of the old
-    image below shows it.
+    as an exit. When both images exit at about that time in their first run, the extra
+    run of the old image below shows it. It does not follow a later run.
+  - After the recreate, an exit that Docker reports late while the second `-write`
+    runs, and that left only an exit code, is not named.
   - A missing command given as a path gets the same answer as an exit, so larxus waits.
     This includes `/bin/sh`, which runs `-health`. If the image exits within those 2
     seconds, a missing `-ready` command is reported as an exit.

@@ -34,6 +34,14 @@ func (p Probe) failedPerhapsByExit() bool {
 	return p.Ran && !p.OK && !notInPath
 }
 
+func (p Probe) awaitedIfJudged(judged bool) Probe {
+	if judged || p.mayComeFromExit() {
+		return p
+	}
+
+	return Probe{}
+}
+
 func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
@@ -209,7 +217,7 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		facts.WriteAgain, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain)
+	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain.awaitedIfJudged(false))
 	if err != nil {
 		return err
 	}
