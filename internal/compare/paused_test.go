@@ -205,7 +205,7 @@ func TestListsWhileRunningWhenPauseFails(t *testing.T) {
 	}
 }
 
-func TestAContainerThatStaysPausedStopsTheRun(t *testing.T) {
+func TestStuckPauseStopsTheRun(t *testing.T) {
 	docker := newPausingDocker(nil)
 	docker.unpauseFail = true
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, docker))
