@@ -51,3 +51,23 @@ func TestKeptFromReady(t *testing.T) {
 		t.Errorf("kept %q, want %q", got, want)
 	}
 }
+
+func TestFindWrittenDataNotesWhatWasThereAtReady(t *testing.T) {
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, &creationRecorder{}))
+
+	docker, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: docker, options: Options{Volumes: []string{"/data"}}}
+	facts := Facts{Volumes: map[string]Tally{}, FilesAtReady: map[string]engine.File{"/data/value": {}}}
+
+	if err = run.findWrittenData(t.Context(), "1", nil, &facts); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Tally{Files: 1}); facts.KeptFromReady["/data"] != want {
+		t.Errorf("kept from ready = %+v, want %+v", facts.KeptFromReady["/data"], want)
+	}
+}

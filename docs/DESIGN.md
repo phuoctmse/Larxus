@@ -151,7 +151,10 @@ code cannot show.
 - The accepted limits of that: a real break ends as "not checked" when the old image
   writes on its own only after it is ready or only at the stop, when it replaces its
   files under new names, or when larxus could not list them because they kept
-  changing.
+  changing. An old image that only creates an empty folder counts as writing nothing.
+- When the new image writes any new file of its own outside the volume, the missing
+  command still ends in a break, because data in another place is judged first. That
+  can be a false break.
 - A volume that shrank while another place grew by a similar amount stays a break of
   `data placement`, also after a failed `-write`: that rule needs files left in the
   volume and data that shows up outside. For an emptied volume, another place counts

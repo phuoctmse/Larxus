@@ -333,6 +333,13 @@ func TestJudgePlacementWhenReadinessIsAGuess(t *testing.T) {
 			all(wroteNothing, writeMissing, func(seen *situation) {
 				seen.oldFacts.KeptFromReady = map[string]Tally{"/data": wrote(1)}
 			}), broke, notRun),
+		sameFor("the write command is missing, and both wrote to another volume on their own",
+			all(writeMissing, func(seen *situation) {
+				seen.options.Volumes = []string{"/data", "/other"}
+				seen.oldFacts.Volumes = map[string]Tally{"/data": wrote(3), "/other": wrote(1)}
+				seen.newFacts.Volumes = map[string]Tally{"/other": wrote(1)}
+				seen.oldFacts.KeptFromReady = map[string]Tally{"/other": wrote(1)}
+			}), notRun),
 		sameFor("the write command is missing, and the data went elsewhere",
 			all(wroteNothing, writeMissing, func(seen *situation) {
 				seen.newFacts.Strays = []Stray{{Path: "/var/db", Tally: wrote(2)}}
