@@ -174,3 +174,17 @@ jobs:
           install-only: true
       - run: goreleaser check
       - run: goreleaser release --snapshot --clean
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/arm64 .
+      - run: docker build --platform linux/amd64 --build-arg VERSION=v0.0.0-ci --tag larxus:ci .
+      - name: the image names its commit and reaches Docker
+        run: |
+          docker run --rm larxus:ci -version | grep -F "larxus v0.0.0-ci (commit $(git rev-parse HEAD), "
+          docker run --rm --network none --read-only -v /var/run/docker.sock:/var/run/docker.sock larxus:ci clean

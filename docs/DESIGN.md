@@ -659,6 +659,26 @@ code cannot show.
 - The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
   there, so CI cannot test another version than the one that releases.
 
+## Official image
+
+- The image holds only the program and the licence. larxus talks to Docker over the
+  socket itself, so it needs no `docker` program, no shell, no home folder and no
+  certificates.
+- It runs as root, because the socket usually belongs to root and to a group whose
+  number differs from one machine to the next.
+- The image builds from source with the flags of the release binaries, and with the Go
+  version of `toolchain` in `go.mod`. A unit test fails when the two differ. So when
+  Dependabot moves the Go image, move `go.mod` in the same pull request.
+- Go takes the commit from `.git`, so the context keeps it and there is no
+  `.dockerignore`. In a git worktree `.git` only points outside the context, and the
+  image then says `commit unknown`.
+- The image is published after the release, so a release that fails publishes none.
+- There is no `latest` tag. A pre-release, or a fix for an older version, would have to
+  be kept from moving it, and a CI job should name a version.
+- The build uses the commands of Docker itself. BuildKit builds both platforms at once,
+  and is pinned like the other inputs. Go cross-compiles and the last stage runs
+  nothing, so no emulation is needed.
+
 ## End-to-end tests
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
@@ -718,6 +738,8 @@ code cannot show.
 
 - `commits` has its own workflow, because only that job reads the title of a pull
   request. An edited title or description then starts nothing else.
+- The `image` job builds both platforms of the image and runs one through the socket,
+  because `release.yml` only builds it after a tag is pushed. It publishes nothing.
 - A new `ci` run for a pull request cancels the older one. A push to `master` has no
   pull request number, so its group is its own run ID and nothing cancels it.
 - macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in

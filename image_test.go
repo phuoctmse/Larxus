@@ -1,0 +1,65 @@
+package main
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func readText(t *testing.T, name string) string {
+	t.Helper()
+
+	text, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.ReplaceAll(string(text), "\r\n", "\n")
+}
+
+func TestImageIsBuiltLikeTheReleaseBinaries(t *testing.T) {
+	t.Parallel()
+
+	dockerfile, release := readText(t, "Dockerfile"), readText(t, ".goreleaser.yaml")
+
+	for _, shared := range []string{"CGO_ENABLED=0", "-trimpath", "-s -w -X main.version="} {
+		if !strings.Contains(release, shared) || !strings.Contains(dockerfile, shared) {
+			t.Errorf("%q is not in both .goreleaser.yaml and the Dockerfile", shared)
+		}
+	}
+
+	toolchain := regexp.MustCompile(`(?m)^toolchain go(\S+)$`).FindStringSubmatch(readText(t, "go.mod"))
+	if toolchain == nil {
+		t.Fatal("go.mod names no toolchain")
+	}
+
+	builder := regexp.MustCompile(`(?m)^FROM \S+ golang:` + regexp.QuoteMeta(toolchain[1]) + `@sha256:[0-9a-f]{64} `)
+	if !builder.MatchString(dockerfile) {
+		t.Errorf("the Dockerfile does not build with golang:%s pinned by digest, as go.mod asks", toolchain[1])
+	}
+
+	stages := strings.Split(dockerfile, "\nFROM ")
+	if last := stages[len(stages)-1]; !strings.HasPrefix(last, "scratch\n") {
+		t.Error("the last stage of the Dockerfile is not FROM scratch")
+	}
+}
+
+func TestOnlyTheImageJobMayWritePackages(t *testing.T) {
+	t.Parallel()
+
+	_, jobs, _ := strings.Cut(readText(t, ".github/workflows/release.yml"), "\njobs:\n")
+	before, image, found := strings.Cut(jobs, "\n  image:\n")
+
+	if !found || !strings.Contains(image, "packages: write") || strings.Contains(before, "packages:") {
+		t.Fatal("release.yml needs one image job, the last one, and only it may write packages")
+	}
+
+	if !strings.Contains(image, "needs: release\n") {
+		t.Error("the image must be published only after the release")
+	}
+
+	if strings.Contains(image, ":latest") {
+		t.Error("the image gets no latest tag")
+	}
+}

@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and commit of Larxus, the Docker version, and the ID and repository digest of each
   image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
   `newImage`.
+- A release also publishes larxus as an image for Linux on amd64 and arm64,
+  `ghcr.io/phuoctmse/larxus`, tagged like the release, and the README shows how to run
+  it in CI. It needs the Docker socket, which is equal to root on the machine.
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
   printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
   the same for a lost line of an answer on standard error alone.
