@@ -769,6 +769,10 @@ code cannot show.
   the matrix, so a skipped matrix job would not report the name that the ruleset
   requires. A skipped plain job reports its name, and counts as passed.
 - macOS is skipped on pull requests only while the repository is private.
+- The end-to-end tests take almost 10 minutes on the runners, which is also the default
+  limit of `go test`. So the `e2e` jobs, here and in `release.yml`, may take 20 minutes,
+  and the command names its own limit of 18. `go test` then stops a test that hangs
+  before the job is stopped, and prints which one it was.
 
 ## Releases
 

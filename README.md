@@ -399,8 +399,8 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 ## Tests
 
 ```sh
-go test ./...                       # fast, no Docker
-go test -tags e2e -count=1 ./e2e    # about a minute, needs Docker, no registry
+go test ./...                                    # fast, no Docker
+go test -tags e2e -count=1 -timeout 18m ./e2e    # about 10 minutes, needs Docker, no registry
 ```
 
 ## Contributing
