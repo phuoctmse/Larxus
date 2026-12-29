@@ -52,7 +52,7 @@ func TestKeptFromReady(t *testing.T) {
 	}
 }
 
-func TestFindWrittenDataNotesWhatWasThereAtReady(t *testing.T) {
+func TestFindWrittenDataSetsKept(t *testing.T) {
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, &creationRecorder{}))
 
 	docker, err := engine.New(t.Context())
