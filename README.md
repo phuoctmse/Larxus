@@ -43,6 +43,7 @@ larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
 
 There is no release as Larxus yet: v0.1.0 has files and a command called `momus`,
 and `gh attestation verify` accepts its files only with `--repo phuoctmse/Momus`.
+No [image](#with-the-larxus-image) is published yet either.
 
 Download the file for your system from the
 [latest release](https://github.com/phuoctmse/Larxus/releases/latest) and unpack
