@@ -180,7 +180,7 @@ func TestNoWaitWithoutASignOfAnExit(t *testing.T) {
 	}
 }
 
-func TestWaitsWhenTheCommandItselfSaysNotFound(t *testing.T) {
+func TestShellNotFoundStillWaits(t *testing.T) {
 	fake := &lookCounter{exitsFrom: 2}
 	t.Setenv("DOCKER_HOST", serveAsDocker(t, fake))
 
