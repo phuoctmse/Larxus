@@ -170,7 +170,7 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either%s",
 			hostnameAdvice(options))
 	case !newFacts.Restarted:
-		return checkf(checkRecreate, Break, "after recreating the container, the new image %s", newFacts.RestartError)
+		return judgeNoRestart(newFacts, options)
 	case !oldFacts.Read.Ran:
 		return checkf(checkRecreate, Skip,
 			"both start again, but the data was not read back; add -write and -read")
@@ -184,6 +184,19 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 		return judgeKeptData(oldFacts, newFacts, options).
 			notingEmptyAnswers(oldFacts.Read, newFacts.Read, newFacts.ReadAgain)
 	}
+}
+
+func judgeNoRestart(newFacts Facts, options Options) Check {
+	check := checkf(checkRecreate, Break, "after recreating the container, the new image %s", newFacts.RestartError)
+	guessed := readinessHint(newFacts, options) != ""
+	proven := newFacts.answeredAtFirst() || newFacts.keepsData()
+
+	if newFacts.Killed && guessed && !proven && newFacts.volumeFiles() > 0 {
+		return checkf(checkRecreate, Skip, "the new image was killed at its first stop, "+
+			"and it may not have finished starting; add -ready to be sure; %s", check.Detail)
+	}
+
+	return check
 }
 
 func hostnameAdvice(options Options) string {

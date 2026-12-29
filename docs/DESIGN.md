@@ -169,6 +169,18 @@ code cannot show.
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
   does not soften.
+- When the new image was ready by a guess and was killed at its first stop, the kill may
+  have broken its own data. A new image that then does not restart makes `recreate` a
+  skip, which still shows why it failed. It stays a break when `-read` answered in the
+  first run and `-write` did not fail, when the new image read the same back after the
+  restart and only then exited, and when it left no file in any volume, because then
+  the restart begins like the first run.
+- That rule is only for a restart that fails. An image that restarts and prints other
+  data had answered `-read` before, so it was ready in time. This keeps the main thing
+  `recreate` finds: data written outside the volume. `-fail-on-warning` changes nothing
+  here, because `recreate` does not look at warnings.
+- `old data` needs no such rule: it runs on the volumes of the old image, which the
+  kill of the new one did not touch.
 - `old data` decides in this order: a break that no guess explains; then files that
   cannot be written are a break; then a failure that a guess explains is a skip, first
   for a killed old image without proof, then for the new image; then the `-write` and
@@ -185,7 +197,8 @@ code cannot show.
   is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
   Without that success `old data` is skipped.
 - A break also stays when waiting cannot explain it: an image that exits, and
-  `-read` that succeeds but prints something else.
+  `-read` that succeeds but prints something else. The one exception is in `recreate`:
+  an exit on the restart, after a guess and a kill at the first stop, can be a skip.
 - A `-health` command that is missing in the new image stays a break, because waiting
   does not add it. This is only so when Docker's answer says that the command is
   missing and the container still runs. A program that the shell of `-health` cannot
@@ -205,11 +218,20 @@ code cannot show.
   - A slow new image without `-ready` that still keeps little in the volume while it
     unpacks other files can get a false break of `data placement`, because the sizes
     look like moved data.
-  - A new image that is killed while it sets up can still give a false break in
-    `recreate`, when it then does not restart or `-read` prints other data.
+  - A new image whose `-read` already answers while it is still setting up, and that
+    is killed then, can still give a false break in `recreate`. So can a `-read`
+    that succeeds without reading anything, such as `true`.
   - The old image is stopped once more after its restart, and larxus does not notice
     a kill at that stop. So `old data` can still be a false break, also for the same
     image on both sides, and also when the first stop was clean.
+  - Whatever stops the new image from restarting, such as an old lock file, ends as
+    "not checked" in `recreate` when it was killed after a guess, left a file in a
+    volume and did not show that it read its data. Images that ignore the stop signal
+    are common, and a run without `-ready` and `-read` is the default.
+  - A new image that stops at once on SIGTERM in the middle of its setup is not killed.
+    It can leave half-written data too, and still gets a break.
+  - A missing `-write` command, or a `-health` that passed in the first run, does not
+    count as proof that the image was ready.
 - When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
@@ -707,6 +729,8 @@ code cannot show.
   the command connects to the port, so larxus waits as long as it takes. One case does
   depend on it: when only the new image is slow and there is no `-ready`, the old image
   must open its port within the settle time. It does nothing slow before that.
+- `halfway` is like `slow`, but leaves a mark in the volume while it sets up, and does
+  not start on data that has an unfinished one.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to

@@ -98,6 +98,7 @@ func dockerfiles() map[string]string {
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"hostname": base + "ENV BY_HOSTNAME=1\n",
 		"slow":     withoutVolume + "ENV SLOW=1h\n",
+		"halfway":  base + "ENV SLOW=1h HALFWAY=1\n",
 		"warming":  base + "ENV WARMUP=12s\n",
 		"mute":     base + "ENV WARMUP=1h\n",
 		"wipes":    base + "ENV WIPE=1\n",
@@ -852,6 +853,40 @@ func TestDoesNotJudgeASlowImageBeforeItIsReady(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDoesNotBlameDataDamagedByAKillAfterAGuess(t *testing.T) {
+	const damaged = "the data was left half set up"
+
+	options := compareOptions("base", "halfway")
+	options.Ready, options.Write, options.Read, options.Settle = nil, nil, nil, 3*time.Second
+
+	report, err := runLarxus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectCheck(t, report, expected(recreate, compare.Skip, "add -ready to be sure"))
+	expectCheck(t, report, expected(recreate, compare.Skip, damaged))
+
+	answering := compareOptions("base", "halfway")
+	answering.Ready, answering.Settle = nil, 3*time.Second
+
+	if report, err = runLarxus(t, answering); err != nil {
+		t.Fatal(err)
+	}
+
+	expectCheck(t, report, expected(recreate, compare.Break, damaged))
+
+	known := compareOptions("base", "halfway")
+	known.Ready, known.Timeout = []string{app, "listening"}, time.Minute
+	known.Env = []string{"SLOW=" + (2 * known.Settle).String()}
+
+	if report, err = runLarxus(t, known); err != nil {
+		t.Fatal(err)
+	}
+
+	expectCheck(t, report, expected(recreate, compare.OK, "data survives in both"))
 }
 
 func expectEach(t *testing.T, report compare.Report, names []string, status compare.Status, detail string) {

@@ -56,6 +56,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `old data` is not checked, not a break, when the new image fails on the data of an
   old image that was killed while it may still have been starting and that did not
   show that it could still read it. The same image could be a break against itself.
+- `recreate` is not checked, not a break, when a new image that may still have been
+  starting was killed at its first stop, then does not restart and did not show that
+  it could read its data. The same image could be a break against itself.
 - Every container of a run uses the image that its tag named at the start. When a tag
   moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and

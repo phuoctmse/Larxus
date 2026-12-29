@@ -266,8 +266,10 @@ starting.
 The same guess covers commands. On a new image that had no readiness signal, a
 failing `-health` makes `health command` not checked, and a failing `-write` or
 `-read` in its first run makes `recreate` not checked. `data placement` is not
-checked when `-write` failed and the image wrote nothing to the volume. A real
-break there can end with exit code `0`; name the checks in `-require` to fail then.
+checked when `-write` failed and the image wrote nothing to the volume. `recreate` is
+also not checked when such a new image was killed at its first stop, does not restart,
+and did not show that it could read its data. A real break there can end with exit
+code `0`; name the checks in `-require` to fail then.
 `old data` is not checked when `-read` or `-write` fails on it and they did not
 succeed in the first run, or when the new image fails on data of an old image that
 was killed and did not show that it could still read it. These stay breaks: a
@@ -377,7 +379,8 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, two that write a file only on an empty volume, one that stores
-  its data under its host name, one that starts slowly, five with UDP ports, two with
+  its data under its host name, one that starts slowly, one whose data a kill during
+  setup damages, five with UDP ports, two with
   a large file in the volume, one that only changes the mode of a folder, one that is
   slow to answer, one that never answers, one that deletes its data at start, one that
   looks for it in another file, two that write nothing at start, one of them
