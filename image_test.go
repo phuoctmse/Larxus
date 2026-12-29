@@ -49,11 +49,19 @@ func TestImageIsBuiltLikeTheReleaseBinaries(t *testing.T) {
 func TestOnlyTheImageJobMayWritePackages(t *testing.T) {
 	t.Parallel()
 
-	_, jobs, _ := strings.Cut(readText(t, ".github/workflows/release.yml"), "\njobs:\n")
-	before, image, found := strings.Cut(jobs, "\n  image:\n")
+	release := readText(t, ".github/workflows/release.yml")
+	_, image, found := strings.Cut(release, "\n  image:\n")
 
-	if !found || !strings.Contains(image, "packages: write") || strings.Contains(before, "packages:") {
-		t.Fatal("release.yml needs one image job, the last one, and only it may write packages")
+	if next := regexp.MustCompile(`(?m)^  \S`).FindStringIndex(image); next != nil {
+		image = image[:next[0]]
+	}
+
+	if !found || !strings.Contains(image, "packages: write") || strings.Count(release, "packages:") != 1 {
+		t.Fatal(`release.yml needs an image job, and only it may write packages`)
+	}
+
+	if strings.Contains(release, "write-all") {
+		t.Error("no job may have write-all, which writes packages too")
 	}
 
 	if !strings.Contains(image, "needs: release\n") {
@@ -62,5 +70,17 @@ func TestOnlyTheImageJobMayWritePackages(t *testing.T) {
 
 	if strings.Contains(image, ":latest") {
 		t.Error("the image gets no latest tag")
+	}
+}
+
+func TestReleaseRefusesPlusTag(t *testing.T) {
+	t.Parallel()
+
+	release := readText(t, ".github/workflows/release.yml")
+	_, first, _ := strings.Cut(release, "\n  on-master:\n")
+	first, _, _ = strings.Cut(first, "\n  test:\n")
+
+	if !strings.Contains(first, `if [[ "$GITHUB_REF_NAME" == *+* ]]; then`) {
+		t.Error(`on-master must refuse a tag with "+", which Docker refuses`)
 	}
 }

@@ -819,8 +819,16 @@ code cannot show.
 - Anyone who may push a tag can put it on any commit. So `release.yml` first checks
   that the commit is on `master`, then runs the tests itself. An earlier CI run is
   not trusted: it may have failed, been cancelled or never have run on this commit.
-- Only the last job may write, and it needs all the others. When one of them fails
-  or is skipped, GitHub skips it, and nothing is published.
+- Only the last two jobs may write: `release` writes contents, then `image` writes
+  packages. `release` needs every job before it, so when one of them fails or is
+  skipped, nothing is published.
+- When `image` fails, the release is already public, without an image. Use "Re-run
+  failed jobs", which runs only `image` again. Do not use "Re-run all jobs": it runs
+  `release` too, and GoReleaser refuses files that exist already.
+- A tag with `+`, such as `v0.2.0+build.1`, is valid semver, but Docker refuses it as
+  an image tag. So `on-master` refuses it before anything is published.
+- A new package on ghcr.io is private. After the first release, the owner must make it
+  public once by hand, in the settings of the package.
 - The check needs the whole history. In a shallow checkout git does not know
   `master`, and then it stops the release too.
 - `actions/checkout` fails when the tag no longer points to the commit that started

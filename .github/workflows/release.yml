@@ -22,6 +22,12 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on master, or that could not be checked. Nothing is released."
             exit 1
           fi
+      - name: the tag can also tag an image
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *+* ]]; then
+            echo "::error::$GITHUB_REF_NAME has a \"+\", which Docker refuses in an image tag. Nothing is released."
+            exit 1
+          fi
 
   test:
     needs: on-master
