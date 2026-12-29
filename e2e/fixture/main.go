@@ -33,7 +33,7 @@ const (
 	bulkShrunk      = 1 << 20
 	shrunkTime      = time.Millisecond
 	grownTime       = 15 * time.Millisecond
-	lateWriteDelay  = 500 * time.Millisecond
+	lateWriteDelay  = time.Second
 	passesUntilDone = 2
 
 	firstChangingPort = 6000

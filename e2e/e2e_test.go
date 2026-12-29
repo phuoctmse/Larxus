@@ -52,7 +52,6 @@ func dockerfiles() map[string]string {
 	withoutVolume := strings.Replace(base, "VOLUME /data\n", "", 1)
 	ownedByOther := strings.Replace(base,
 		"COPY --chown=1000:1000 empty /data\n", "COPY --chown=2000:2000 empty /data\n", 1)
-
 	nested := strings.Replace(base,
 		"VOLUME /data\n", "COPY --chown=1000:1000 empty /data/deep\nENV DATA=/data/deep\nVOLUME /data/deep\n", 1)
 

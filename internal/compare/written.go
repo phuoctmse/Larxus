@@ -44,10 +44,17 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 
 	begin := time.Now()
 
-	r.freeze(ctx, id)
+	freezeErr := r.freeze(ctx, id)
+	if freezeErr != nil {
+		r.logf("could not pause a container, so its files are listed while it runs: %v", freezeErr)
+	}
+
 	err = r.takeListing(ctx, id, container.Mounts, facts)
 	thawErr := r.thaw(ctx, id)
-	facts.Frozen = time.Since(begin)
+
+	if freezeErr == nil {
+		facts.Frozen = time.Since(begin)
+	}
 
 	if err = errors.Join(err, thawErr); err != nil || facts.FilesError != "" {
 		return err
@@ -56,13 +63,11 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 	return pause(ctx, pauseAfterListing)
 }
 
-func (r *runner) freeze(ctx context.Context, id string) {
+func (r *runner) freeze(ctx context.Context, id string) error {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
 
-	if err := r.docker.Pause(ctx, id); err != nil {
-		r.logf("could not pause a container, so its files are listed while it runs: %v", err)
-	}
+	return r.docker.Pause(ctx, id)
 }
 
 func (r *runner) thaw(ctx context.Context, id string) error {
