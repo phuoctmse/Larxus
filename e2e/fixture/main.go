@@ -256,11 +256,44 @@ func prepare(folder string) error {
 		}
 	}
 
+	if err := markStarted(folder); err != nil {
+		return err
+	}
+
+	return setUpInSteps(filepath.Join(folder, "setup"))
+}
+
+func setUpInSteps(marker string) error {
+	if os.Getenv("HALFWAY") == "" {
+		return setUpSlowly()
+	}
+
+	done, err := os.ReadFile(marker)
+	if err == nil && len(done) == 0 {
+		return errors.New("the data was left half set up")
+	}
+
+	if err := store(marker, nil); err != nil {
+		return err
+	}
+
+	if err := setUpSlowly(); err != nil {
+		return err
+	}
+
+	return store(marker, []byte("done"))
+}
+
+func markStarted(folder string) error {
+	if os.Getenv("QUIET") != "" {
+		return nil
+	}
+
 	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
 		return err
 	}
 
-	return setUpSlowly()
+	return nil
 }
 
 func setUpSlowly() error {

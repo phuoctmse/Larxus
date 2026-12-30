@@ -28,6 +28,20 @@ func (p Probe) mayComeFromExit() bool {
 	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
 }
 
+func (p Probe) failedPerhapsByExit() bool {
+	notInPath := p.CommandMissing && strings.Contains(p.Output, "executable file not found")
+
+	return p.Ran && !p.OK && !notInPath
+}
+
+func (p Probe) awaitedIfJudged(judged bool) Probe {
+	if judged || p.mayComeFromExit() {
+		return p
+	}
+
+	return Probe{}
+}
+
 func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
@@ -57,6 +71,7 @@ type Facts struct {
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
 	FilesAtReady   map[string]engine.File
+	KeptFromReady  map[string]Tally
 	FilesError     string
 	Strays         []Stray
 	Restarted      bool
@@ -203,7 +218,7 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		facts.WriteAgain, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain)
+	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain.awaitedIfJudged(false))
 	if err != nil {
 		return err
 	}
@@ -219,7 +234,7 @@ func (r *runner) inspectAfter(
 	ctx context.Context, id string, probeErr error, probes ...Probe,
 ) (engine.Container, error) {
 	look := r.docker.Inspect
-	if slices.ContainsFunc(probes, Probe.mayComeFromExit) {
+	if probeErr != nil || slices.ContainsFunc(probes, Probe.failedPerhapsByExit) {
 		look = r.inspectUntilExit
 	}
 

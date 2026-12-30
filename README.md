@@ -1,22 +1,67 @@
-# Larxus
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo.svg" alt="Larxus" height="112">
+  </picture>
+</h1>
 
-[![CI](https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml/badge.svg)](https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+<p align="center"><b>Can the new image replace the old one?</b></p>
 
-Can the new image replace the old one? Larxus runs two images the same way, side
-by side, and reports what would break if you swapped them: data that no longer
-lands in your volume, old data the new image cannot read, health commands that
-stopped working, ports that closed, a shutdown that turned into a kill.
+<p align="center">
+  <a href="https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml"><img src="https://github.com/phuoctmse/Larxus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/phuoctmse/Larxus/releases"><img src="https://img.shields.io/github/v/release/phuoctmse/Larxus?color=5B3DF5" alt="Release"></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/phuoctmse/Larxus?color=5B3DF5" alt="Go version">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5B3DF5.svg" alt="License: Apache-2.0"></a>
+</p>
 
-You name the two images. It compares what they do, so there is no rule to write
-for each product.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#first-run">First run</a> ·
+  <a href="#in-ci">In CI</a> ·
+  <a href="#checks">Checks</a> ·
+  <a href="#safety">Safety</a> ·
+  <a href="#limits">Limits</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
+Larxus runs two container images the same way, side by side, and reports what would
+break if you swapped them: data that no longer lands in your volume, old data the new
+image cannot read, health commands that stopped working, ports that closed, a shutdown
+that turned into a kill.
+
+<p align="center">
+  <img src="docs/images/demo.svg" alt="larxus compares mysql:8.4 with mysql:26.10. Both start, but the new image exits on the data that the old one wrote: 1 of 6 checks found a break." width="760">
+</p>
+
+- **No rules to write.** You name the two images. It compares what they do, so there is
+  no rule for each product.
+- **Your data stays out of it.** Only temporary volumes are used, and there is no
+  network by default. See [Safety](#safety).
+- **Made for CI.** The exit code says whether something broke, and `-json` prints the
+  whole report.
+- **One file.** There are no Go dependencies. It needs only Docker.
+
+> [!NOTE]
 > Early prototype. See [What it has been tested on](#what-it-has-been-tested-on).
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works.svg" alt="1. Run both images the same way, each with its own temporary volume. 2. Start the new image on the data that the old one wrote. 3. Report what breaks, check by check.">
+</picture>
 
 ## Example
 
 Two official MySQL images. The new one starts and looks healthy, but it refuses
-the data that the old one wrote:
+the data that the old one wrote, as in the picture above.
+
+Going through the version between them works:
+larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
+`mysql:26.10`.
+
+<details>
+<summary><b>The output as text</b></summary>
 
 ```console
 $ larxus -e MYSQL_ROOT_PASSWORD=larxus-only -ready 'mysqladmin ping -h 127.0.0.1' mysql:8.4 mysql:26.10
@@ -35,14 +80,21 @@ ok     shutdown        both stop on their own with exit code 0
 1 of 6 checks found a break. Not checked: 2. (33.3s)
 ```
 
-`...` marks what is cut here. Going through the version between them works:
-larxus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
-`mysql:26.10`.
+`...` marks what is cut here.
+
+</details>
 
 ## Install
 
-There is no release as Larxus yet: v0.1.0 has files and a command called `momus`,
-and `gh attestation verify` accepts its files only with `--repo phuoctmse/Momus`.
+> [!IMPORTANT]
+> There is no release as Larxus yet: v0.1.0 has files and a command called `momus`,
+> and `gh attestation verify` accepts its files only with `--repo phuoctmse/Momus`.
+> Until the next release, install the newest code with Go 1.27+. The module path is
+> all lower case:
+>
+> ```sh
+> go install github.com/phuoctmse/larxus@master
+> ```
 
 Download the file for your system from the
 [latest release](https://github.com/phuoctmse/Larxus/releases/latest) and unpack
@@ -54,12 +106,6 @@ repository:
 gh attestation verify FILE --repo phuoctmse/Larxus
 ```
 
-Or with Go 1.27+. The module path is all lower case:
-
-```sh
-go install github.com/phuoctmse/larxus@latest
-```
-
 ## First run
 
 Pull both images first; larxus does not do that. The image you run now comes first,
@@ -67,7 +113,7 @@ then the one you want. `-write` stores something and `-read` prints it, in tempo
 volumes, never in yours. `larxus` is the file you unpacked: put it in your `PATH`, or
 write `./larxus`.
 
-PostgreSQL:
+### PostgreSQL
 
 ```sh
 docker pull postgres:17
@@ -79,7 +125,9 @@ larxus -e POSTGRES_PASSWORD=larxus-only \
   postgres:17 postgres:18
 ```
 
-Redis. Without `-v`, larxus takes the `VOLUME` of the old image. `redis:7` has `/data`,
+### Redis
+
+Without `-v`, larxus takes the `VOLUME` of the old image. `redis:7` has `/data`,
 but `redis:8` has none, so between two `redis:8` images you need `-v`. With `-e`,
 `redis-cli` fails when Redis answers with an error:
 
@@ -93,6 +141,9 @@ larxus -v /data \
   redis:7 redis:8
 ```
 
+<details>
+<summary><b>PowerShell, Git Bash and shell operators</b></summary>
+
 In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
 `export MSYS_NO_PATHCONV=1` first, or it turns `/data` into a Windows path.
 
@@ -100,7 +151,9 @@ In PowerShell, end the lines with a backtick instead of `\`. In Git Bash, run
 its own, such as `&&` or `|`, is refused with exit code `2`, and a variable is passed on
 as text. Put a command that needs them in `sh -c '...'`.
 
-### Read the result
+</details>
+
+## Read the result
 
 The Redis command finds no break, exit code `0`:
 
@@ -143,7 +196,20 @@ After a `BREAK`, look at which check broke:
   the database supports it, go through a version between, as in the
   [example](#example). larxus does not convert data, so `old data` stays a break.
 
-### In CI
+### Exit codes
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | nothing broke; checks that `-require` does not name may have been skipped |
+| `1` | something broke |
+| `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` did not run |
+
+Every report names the larxus version and commit, the Docker version, and the ID of
+each image that ran, with its repository digest if it came from a registry. The
+text shortens IDs and digests; `-json` has them in full, so keep that one if you
+want to repeat a run later.
+
+## In CI
 
 A step for GitHub Actions on `ubuntu-latest`. It fails when the checksum does not
 match and when larxus exits with `1` or `2`:
@@ -171,45 +237,6 @@ Take `VERSION` and `SHA256`, the sum of that file in `checksums.txt`, from the
 latest release, and change them together. Read [Safety](#safety) before you run
 images from pull requests.
 
-## Build and run
-
-Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
-dependencies.
-
-```sh
-go build -o larxus .
-docker pull OLD && docker pull NEW
-./larxus -e NAME=value OLD NEW
-```
-
-On Windows, build `larxus.exe` with `go build -o larxus.exe .`. It reaches Docker
-through its named pipe. This was tried with Docker Desktop. `scripts/dev.ps1` runs
-larxus in a Linux container instead:
-
-```powershell
-scripts/dev.ps1 run <larxus arguments>
-scripts/dev.ps1 test
-scripts/dev.ps1 e2e
-```
-
-`DOCKER_HOST` can name another unix socket (`unix:///path`) or, on Windows,
-another pipe on the same machine (`npipe:////./pipe/NAME`).
-
-`scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
-
-`larxus -version` prints the version, the commit and the Go version.
-
-Every report names the larxus version and commit, the Docker version, and the ID of
-each image that ran, with its repository digest if it came from a registry. The
-text shortens IDs and digests; `-json` has them in full, so keep that one if you
-want to repeat a run later.
-
-| Exit code | Meaning |
-| --- | --- |
-| `0` | nothing broke; checks that `-require` does not name may have been skipped |
-| `1` | something broke |
-| `2` | could not compare (for example, the old image itself does not start), or a check named by `-require` did not run |
-
 ## Checks
 
 | Check | Breaks when | Needs |
@@ -222,6 +249,11 @@ want to repeat a run later.
 | ports | a TCP or UDP port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | `-ready` or a `HEALTHCHECK` to be sure |
+
+### More about the checks
+
+<details>
+<summary><b>When <code>-read</code> prints something else</b></summary>
 
 When the new image prints the lines of `-read` in another order, that is a note, not
 a break.
@@ -239,6 +271,25 @@ often counts as missing. When `-read` prints nothing on standard output, the fla
 larxus -fail-on-warning -write 'COMMAND' -read 'COMMAND' OLD NEW
 ```
 
+Without `-write`, `-read` can only show data that the images make themselves. When it
+prints nothing on standard output on both, `recreate` and `old data` are skipped, also
+when they print warnings on standard error, unless one of the breaks below applies.
+
+When `-read` prints nothing on standard output on both images, what it prints on
+standard error is still compared, because a command may answer there alone. `recreate`
+and `old data` are a break when the old image printed something and the new one prints
+nothing at all. Any other difference is a note with `-write` and a skip without it, and
+both checks name up to four lines of the old answer that are missing. With
+`-fail-on-warning` the note of `old data` is a break when the new image printed a line
+that the old one never printed, or a line of the old answer is missing. Without the
+flag, such a loss is only a note with exit code `0`, and `-require 'old data'` accepts
+a note.
+
+</details>
+
+<details>
+<summary><b>Checks that did not run, and <code>-require</code></b></summary>
+
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed, but it does not change the exit code unless `-require` names that
 check. In CI, name the checks that must run with `-require`, or `all`. When one of
@@ -255,6 +306,11 @@ data that the image made at startup. When it prints nothing there on both images
 are skipped, so `-require` notices. They are a break instead when the old image printed
 something on standard error and the new one prints nothing at all.
 
+</details>
+
+<details>
+<summary><b>Images without a <code>HEALTHCHECK</code>, and <code>-ready</code></b></summary>
+
 Give `-ready` when an image has no `HEALTHCHECK`, above all when it needs more than
 a moment to start. Without either, larxus only waits until the image stayed up for
 `-settle` (3 seconds by default), and that is a guess. The old image may then have no
@@ -266,8 +322,10 @@ starting.
 The same guess covers commands. On a new image that had no readiness signal, a
 failing `-health` makes `health command` not checked, and a failing `-write` or
 `-read` in its first run makes `recreate` not checked. `data placement` is not
-checked when `-write` failed and the image wrote nothing to the volume. A real
-break there can end with exit code `0`; name the checks in `-require` to fail then.
+checked when `-write` failed and the image wrote nothing to the volume. `recreate` is
+also not checked when such a new image was killed at its first stop, does not restart,
+and did not show that it could read its data. A real break there can end with exit
+code `0`; name the checks in `-require` to fail then.
 `old data` is not checked when `-read` or `-write` fails on it and they did not
 succeed in the first run, or when the new image fails on data of an old image that
 was killed and did not show that it could still read it. These stay breaks: a
@@ -275,6 +333,11 @@ failure after `-read` and `-write` succeeded in the first run, a new image that
 exits, a `-health` command that is not in the image, and old files that its user
 cannot write. When `-read` fails on old data and the break stays, the report still
 says that the image may not have finished starting.
+
+</details>
+
+<details>
+<summary><b>How commands run</b></summary>
 
 `-command` replaces the `CMD` of both images, like `command` in a Compose file:
 an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
@@ -284,7 +347,9 @@ nothing expands variables in it.
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise larxus stops with exit
-code 2.
+code 2. When the new image lacks the `-write` command and wrote nothing to a volume,
+`data placement` is not checked. It stays a break when the old image wrote a file
+there before `-write` ran and kept it.
 
 In `-command`, `-ready`, `-write` and `-read`, these shell operators are refused with
 exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`,
@@ -292,6 +357,11 @@ exit code 2 when they are a word of their own: `&&`, `||`, `|`, `|&`, `;`, `&`, 
 `-write "sh -c 'first && second'"`. Quoted or escaped, as in `find ... \;`, they are
 passed on as arguments. So is anything else, such as `2>/dev/null` or `a;`. A command
 of several lines is not refused: it is split at the line ends too, into one command.
+
+</details>
+
+<details>
+<summary><b>How often each image runs</b></summary>
 
 Apart from the starts for ports below, the new image runs `-write` up to three times and
 the old image once. The new image runs it from empty, after its container is recreated,
@@ -301,19 +371,10 @@ time, on volumes of its own that are thrown away: larxus then looks whether it e
 When only one image has a UDP port open, larxus starts that image once or twice more,
 from empty and with the same commands, to see whether it always opens that port.
 
-Without `-write`, `-read` can only show data that the images make themselves. When it
-prints nothing on standard output on both, `recreate` and `old data` are skipped, also
-when they print warnings on standard error, unless one of the breaks below applies.
+</details>
 
-When `-read` prints nothing on standard output on both images, what it prints on
-standard error is still compared, because a command may answer there alone. `recreate`
-and `old data` are a break when the old image printed something and the new one prints
-nothing at all. Any other difference is a note with `-write` and a skip without it, and
-both checks name up to four lines of the old answer that are missing. With
-`-fail-on-warning` the note of `old data` is a break when the new image printed a line
-that the old one never printed, or a line of the old answer is missing. Without the
-flag, such a loss is only a note with exit code `0`, and `-require 'old data'` accepts
-a note.
+<details>
+<summary><b>Volumes and host names</b></summary>
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
@@ -325,12 +386,19 @@ the same name with `-hostname`. Every container of both images then gets it. Wit
 it, `recreate` says `DATA LOST` when only the new image stores its data this way. That
 needs `-write` and `-read`; `recreate` is skipped without them.
 
+</details>
+
+<details>
+<summary><b>Limits such as memory and capabilities</b></summary>
+
 If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:
 
 ```sh
 larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 ```
+
+</details>
 
 ## Safety
 
@@ -372,36 +440,84 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Forty-four small images built `FROM scratch`: fourteen broken in one way each,
-  three that break only under a limit, two for `-command`, two that only warn,
-  one that only changes the order of lines, one without a `VOLUME`, two with data
-  that all may read, two that write a file only on an empty volume, one that stores
-  its data under its host name, one that starts slowly, five with UDP ports, two with
-  a large file in the volume, one that only changes the mode of a folder, one that is
-  slow to answer, one that never answers, one that deletes its data at start, one that
-  looks for it in another file, three that behave alike and must raise nothing
-  (`e2e/`).
-- Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
-  the official and the hardened image.
+Docker Official Images in their newest releases of December 2026, on Docker Desktop:
+
+| Image | From | To |
+| --- | --- | --- |
+| PostgreSQL | 17, 18 | 19 |
+| MySQL | 8.4, 9.7 | 26.10 |
+| MySQL to MariaDB | 26.10 | 13.1 |
+| MariaDB | 11.8 | 13.1 |
+| MongoDB | 8.0, 8.3 | 9.0 |
+| Redis | 7 | 8, and back |
+| RabbitMQ | 3.13, 4.2 | 4.4 |
+| InfluxDB | 1.8 | 2.10 |
+| nginx | 1.30 | 1.31 |
+
+<details>
+<summary><b>Other images, and the ones made for the tests</b></summary>
+
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
   Alpine and 17, PostgreSQL 17 to 18, Redis 7 to 7 and Valkey 8, and nginx to
   nginx-unprivileged.
-- Docker Official Images in their newest releases of December 2026, on Docker
-  Desktop: PostgreSQL 17 and 18 to 19, MySQL 8.4 and 9.7 to 26.10, MySQL 26.10 to
-  MariaDB 13.1, MariaDB 11.8 to 13.1, MongoDB 8.0 and 8.3 to 9.0, Redis 7 to 8 and
-  back, RabbitMQ 3.13 and 4.2 to 4.4, InfluxDB 1.8 to 2.10, and nginx 1.30 to 1.31.
+- Forty-six small images built `FROM scratch`: fourteen broken in one way each,
+  three that break only under a limit, two for `-command`, two that only warn,
+  one that only changes the order of lines, one without a `VOLUME`, two with data
+  that all may read, two that write a file only on an empty volume, one that stores
+  its data under its host name, one that starts slowly, one whose data a kill during
+  setup damages, five with UDP ports, two with
+  a large file in the volume, one that only changes the mode of a folder, one that is
+  slow to answer, one that never answers, one that deletes its data at start, one that
+  looks for it in another file, two that write nothing at start, one of them
+  without a shell, three that behave alike and must raise nothing
+  (`e2e/`).
+- Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
+  the official and the hardened image.
+
+</details>
+
+## Build and run
+
+Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
+dependencies.
+
+```sh
+go build -o larxus .
+docker pull OLD && docker pull NEW
+./larxus -e NAME=value OLD NEW
+```
+
+On Windows, build `larxus.exe` with `go build -o larxus.exe .`. It reaches Docker
+through its named pipe. This was tried with Docker Desktop. `scripts/dev.ps1` runs
+larxus in a Linux container instead:
+
+```powershell
+scripts/dev.ps1 run <larxus arguments>
+scripts/dev.ps1 test
+scripts/dev.ps1 e2e
+```
+
+`DOCKER_HOST` can name another unix socket (`unix:///path`) or, on Windows,
+another pipe on the same machine (`npipe:////./pipe/NAME`).
+
+`scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
+
+`larxus -version` prints the version, the commit and the Go version.
 
 ## Tests
 
 ```sh
-go test ./...                       # fast, no Docker
-go test -tags e2e -count=1 ./e2e    # about a minute, needs Docker, no registry
+go test ./...                                    # fast, no Docker
+go test -tags e2e -count=1 -timeout 18m ./e2e    # about 10 minutes, needs Docker, no registry
 ```
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md),
-[SECURITY.md](SECURITY.md) and the [changelog](CHANGELOG.md).
+A wrong result is the most useful report: use the
+[wrong result form](https://github.com/phuoctmse/Larxus/issues/new?template=wrong_result.yml).
+To change something, see [CONTRIBUTING.md](CONTRIBUTING.md), the
+[code of conduct](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md) and the
+[changelog](CHANGELOG.md).
 
 ## License
 

@@ -210,7 +210,7 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 
 	var result upgrade
 	if seen.oldImage.volumeFiles() > 0 {
-		if result, err = r.upgrade(ctx, newSubject, oldSubject.volumes); err != nil {
+		if result, err = r.upgrade(ctx, newSubject, oldSubject.volumes, seen.newImage.WriteAgain.OK); err != nil {
 			return nil, err
 		}
 	}
@@ -354,7 +354,9 @@ type upgrade struct {
 	files      map[string]engine.File
 }
 
-func (r *runner) upgrade(ctx context.Context, side subject, oldVolumes map[string]string) (upgrade, error) {
+func (r *runner) upgrade(
+	ctx context.Context, side subject, oldVolumes map[string]string, judgesWrite bool,
+) (upgrade, error) {
 	r.logf("new: starting on the data the old image wrote")
 
 	result := upgrade{ran: true}
@@ -377,7 +379,7 @@ func (r *runner) upgrade(ctx context.Context, side subject, oldVolumes map[strin
 		result.write, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err, result.read, result.write)
+	running, err := r.inspectAfter(ctx, id, err, result.read, result.write.awaitedIfJudged(judgesWrite))
 	if err == nil && !running.State.Running {
 		result.startError = r.exitedAfterReady(ctx, running)
 	}

@@ -30,7 +30,7 @@ Masking:
 - [ ] `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run` finds nothing
 - [ ] `go vet -tags e2e ./...` passes
 - [ ] `go test ./...` passes
-- [ ] `go test -tags e2e -count=1 ./e2e` passes
+- [ ] `go test -tags e2e -count=1 -timeout 18m ./e2e` passes
 - [ ] A new check has an image that breaks it, and `base` and `rebuilt` stay all ok
 - [ ] Behaviour changes have tests
 - [ ] CHANGELOG.md has an entry if users notice the change
