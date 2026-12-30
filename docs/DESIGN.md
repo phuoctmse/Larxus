@@ -767,6 +767,26 @@ code cannot show.
 - The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
   there, so CI cannot test another version than the one that releases.
 
+## Official image
+
+- The image holds only the program and the licence. larxus talks to Docker over the
+  socket itself, so it needs no `docker` program, no shell, no home folder and no
+  certificates.
+- It runs as root, because the socket usually belongs to root and to a group whose
+  number differs from one machine to the next.
+- The image builds from source with the flags of the release binaries, and with the Go
+  version of `toolchain` in `go.mod`. A unit test fails when the two differ. So when
+  Dependabot moves the Go image, move `go.mod` in the same pull request.
+- Go takes the commit from `.git`, so the context keeps it and there is no
+  `.dockerignore`. In a git worktree `.git` only points outside the context, and the
+  image then says `commit unknown`.
+- The image is published after the release, so a release that fails publishes none.
+- There is no `latest` tag. A pre-release, or a fix for an older version, would have to
+  be kept from moving it, and a CI job should name a version.
+- The build uses the commands of Docker itself. BuildKit builds both platforms at once,
+  and is pinned like the other inputs. Go cross-compiles and the last stage runs
+  nothing, so no emulation is needed.
+
 ## End-to-end tests
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
@@ -836,6 +856,8 @@ code cannot show.
 
 - `commits` has its own workflow, because only that job reads the title of a pull
   request. An edited title or description then starts nothing else.
+- The `image` job builds both platforms of the image and runs one through the socket,
+  because `release.yml` only builds it after a tag is pushed. It publishes nothing.
 - A new `ci` run for a pull request cancels the older one. A push to `master` has no
   pull request number, so its group is its own run ID and nothing cancels it.
 - macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
@@ -852,8 +874,16 @@ code cannot show.
 - Anyone who may push a tag can put it on any commit. So `release.yml` first checks
   that the commit is on `master`, then runs the tests itself. An earlier CI run is
   not trusted: it may have failed, been cancelled or never have run on this commit.
-- Only the last job may write, and it needs all the others. When one of them fails
-  or is skipped, GitHub skips it, and nothing is published.
+- Only the last two jobs may write: `release` writes contents, then `image` writes
+  packages. `release` needs every job before it, so when one of them fails or is
+  skipped, nothing is published.
+- When `image` fails, the release is already public, without an image. Use "Re-run
+  failed jobs", which runs only `image` again. Do not use "Re-run all jobs": it runs
+  `release` too, and GoReleaser refuses files that exist already.
+- A tag with `+`, such as `v0.2.0+build.1`, is valid semver, but Docker refuses it as
+  an image tag. So `on-master` refuses it before anything is published.
+- A new package on ghcr.io is private. After the first release, the owner must make it
+  public once by hand, in the settings of the package.
 - The check needs the whole history. In a shallow checkout git does not know
   `master`, and then it stops the release too.
 - `actions/checkout` fails when the tag no longer points to the commit that started

@@ -89,6 +89,7 @@ ok     shutdown        both stop on their own with exit code 0
 > [!IMPORTANT]
 > There is no release as Larxus yet: v0.1.0 has files and a command called `momus`,
 > and `gh attestation verify` accepts its files only with `--repo phuoctmse/Momus`.
+> No [image](#with-the-larxus-image) is published yet either.
 > Until the next release, install the newest code with Go 1.27+. The module path is
 > all lower case:
 >
@@ -236,6 +237,47 @@ match and when larxus exits with `1` or `2`:
 Take `VERSION` and `SHA256`, the sum of that file in `checksums.txt`, from the
 latest release, and change them together. Read [Safety](#safety) before you run
 images from pull requests.
+
+### With the Larxus image
+
+There is no release as Larxus yet, so no image is published yet. From the first one
+on, each release has an image for Linux (amd64 and arm64) at
+`ghcr.io/phuoctmse/larxus`, tagged like the release, such as `vX.Y.Z`. There is no
+`latest` tag. Until then, `docker build -t larxus .` in this repository builds it.
+
+> [!WARNING]
+> The Docker socket is equal to root on the machine. A container that has
+> it can start a privileged container and read or change anything there. Give it only
+> to an image that you trust, and do not do so on a shared runner that runs untrusted
+> pull requests.
+
+```yaml
+- name: compare the Redis images
+  env:
+    LARXUS: ghcr.io/phuoctmse/larxus:vX.Y.Z
+  run: |
+    docker pull redis:7
+    docker pull redis:8
+    docker run --rm --network none \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      "$LARXUS" -v /data \
+      -ready 'redis-cli -e ping' \
+      -write 'redis-cli -e set larxus 42' \
+      -read 'redis-cli -e get larxus' \
+      redis:7 redis:8
+```
+
+What follows the image name goes to larxus: the flags, the output, `-json` and the
+exit code are those of the binary. The socket is the only thing the larxus container
+needs. It needs no network, and it does not pull images. The containers that it
+compares get neither the socket nor a host folder, and no network unless you pass
+`-allow-network`.
+
+larxus reads its own environment, not your shell's. To pass a value without writing
+it into the command, give it to both: `docker run -e NAME ... "$LARXUS" -e NAME`.
+
+In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first, as for the binary, or it
+turns `/data` into a Windows path.
 
 ## Checks
 
@@ -485,6 +527,9 @@ Docker Official Images in their newest releases of December 2026, on Docker Desk
 </details>
 
 ## Build and run
+
+`docker build -t larxus .` builds the [image](#with-the-larxus-image) without Go on
+your machine.
 
 Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
 dependencies.
