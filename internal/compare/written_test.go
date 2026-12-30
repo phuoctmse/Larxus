@@ -1,9 +1,11 @@
 package compare
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 func TestTallyLeavesOutTheMountsBelow(t *testing.T) {
@@ -31,5 +33,41 @@ func TestTallyLeavesOutTheMountsBelow(t *testing.T) {
 		if got := tallyBelow(test.place, found, mounts); got != test.want {
 			t.Errorf("%s: tally of %v = %+v, want %+v", test.source, test.files, got, test.want)
 		}
+	}
+}
+
+func TestKeptFromReady(t *testing.T) {
+	t.Parallel()
+
+	atReady := map[string]engine.File{
+		"/data": {Folder: true}, "/data/db": {}, "/data/pid": {},
+	}
+	after := map[string]engine.File{
+		"/data": {Folder: true}, "/data/db": {Bytes: 10}, "/data/written": {},
+	}
+
+	got := slices.Sorted(maps.Keys(keptFromReady(atReady, after)))
+	if want := []string{"/data", "/data/db"}; !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
+	}
+}
+
+func TestFindWrittenDataSetsKept(t *testing.T) {
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, &creationRecorder{}))
+
+	docker, err := engine.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := &runner{docker: docker, options: Options{Volumes: []string{"/data"}}}
+	facts := Facts{Volumes: map[string]Tally{}, FilesAtReady: map[string]engine.File{"/data/value": {}}}
+
+	if err = run.findWrittenData(t.Context(), "1", nil, &facts); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Tally{Files: 1}); facts.KeptFromReady["/data"] != want {
+		t.Errorf("kept from ready = %+v, want %+v", facts.KeptFromReady["/data"], want)
 	}
 }

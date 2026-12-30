@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$id = 'momus-dev-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+$id = 'larxus-dev-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 
 function ConvertTo-QuotedArg([string]$s) {
     if ($s -ne '' -and $s -notmatch '[\s"]') { return $s }
@@ -84,13 +84,13 @@ function Get-EnvName([string[]]$argv) {
         if ($argv[$n] -match '^--?e=([^=]+)$') { $name = $Matches[1] }
         elseif ($n -gt 0 -and $argv[$n - 1] -match '^--?e$') { $name = $argv[$n] }
         if ($name -eq '' -or $name.Contains('=')) { continue }
-        if ($name -eq 'DOCKER_HOST') { throw '-e DOCKER_HOST would redirect momus itself; write -e DOCKER_HOST=VALUE' }
+        if ($name -eq 'DOCKER_HOST') { throw '-e DOCKER_HOST would redirect larxus itself; write -e DOCKER_HOST=VALUE' }
         if (-not (Test-Path -LiteralPath "env:$name")) { throw "-e number $count has no = and names no variable of your shell" }
         $name
     }
 }
 
-function Invoke-Momus([string[]]$argv) {
+function Invoke-Larxus([string[]]$argv) {
     $names = @(Get-EnvName $argv)
     Assert-Tool go
     $arch = Get-DockerArch
@@ -98,13 +98,13 @@ function Invoke-Momus([string[]]$argv) {
     $image = "${id}:tmp"
     try {
         $null = New-Item -ItemType Directory $tmp
-        $null = Invoke-Checked go @('-C', $root, 'build', '-o', "$tmp\momus", '.') @{ GOOS = 'linux'; GOARCH = $arch; CGO_ENABLED = '0' }
+        $null = Invoke-Checked go @('-C', $root, 'build', '-o', "$tmp\larxus", '.') @{ GOOS = 'linux'; GOARCH = $arch; CGO_ENABLED = '0' }
         [IO.File]::WriteAllBytes("$tmp\empty.tar", (New-Object byte[] 1024))
         $null = Invoke-Checked docker @('import', "$tmp\empty.tar", $image)
         $create = @('create', '--name', $id, '--network=none', '-v', '/var/run/docker.sock:/var/run/docker.sock')
         foreach ($n in $names) { $create += '-e', $n }
-        $null = Invoke-Checked docker ($create + $image + '/momus' + $argv)
-        $null = Invoke-Checked docker @('cp', "$tmp\momus", "${id}:/momus")
+        $null = Invoke-Checked docker ($create + $image + '/larxus' + $argv)
+        $null = Invoke-Checked docker @('cp', "$tmp\larxus", "${id}:/larxus")
         & docker start --attach $id
         $script:code = $LASTEXITCODE
     } finally {
@@ -140,7 +140,7 @@ until docker version >/dev/null 2>&1; do
   if [ $n -gt 60 ]; then tail -n 20 /tmp/dockerd.log; echo 'the inner Docker did not start'; exit 2; fi
   sleep 1
 done
-cd /src && go test -tags e2e -count=1 ./e2e
+cd /src && go test -tags e2e -count=1 -timeout 18m ./e2e
 '@ -replace "`r", ''
     try {
         foreach ($i in $goImage, $dockerImage) {
@@ -174,10 +174,10 @@ try {
     $rest = @($rest | Where-Object { $null -ne $_ })
     $PSNativeCommandUseErrorActionPreference = $false
     $ErrorActionPreference = 'Continue'
-    if ($command -eq 'run') { Invoke-Momus $rest }
+    if ($command -eq 'run') { Invoke-Larxus $rest }
     elseif ($command -eq 'test' -and -not $rest) { Invoke-Test }
     elseif ($command -eq 'e2e' -and -not $rest) { Invoke-E2E }
-    else { throw 'usage: scripts/dev.ps1 test | run [momus flags] OLD NEW | e2e' }
+    else { throw 'usage: scripts/dev.ps1 test | run [larxus flags] OLD NEW | e2e' }
     $finished = $true
 } catch {
     [Console]::Error.WriteLine("dev.ps1: $($_.Exception.Message)")

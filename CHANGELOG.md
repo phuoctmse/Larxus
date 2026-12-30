@@ -4,19 +4,75 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The report says which Larxus, which Docker and which images were used: the version
+  and commit of Larxus, the Docker version, and the ID and repository digest of each
+  image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
+  `newImage`.
+- `-fail-on-warning` makes a warning of `-read` on old data that the old image never
+  printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
+  the same for a lost line of an answer on standard error alone.
+- `-hostname` sets the host name of every container of both images, for images that
+  store their data under it. `recreate` and `old data` were always skipped for them;
+  the skip now names the flag.
+- `-require` names the checks that must run, such as `-require 'recreate,old data'`,
+  or `all`. When one of them did not run and nothing broke, the exit code is 2, not 0,
+  and the last line names it.
+
 ### Changed
 
+- The project is renamed from Momus to Larxus. Install `larxus`, change the command
+  in your CI scripts from `momus` to `larxus`, and use the module path
+  `github.com/phuoctmse/larxus` with `go install`. The release 0.1.0 keeps the old
+  name. `larxus clean` also removes what it left behind.
+- `ports` names the protocol of each port, such as `8080/tcp`.
 - `-write` runs two more times on the new image: on its own data after the
   container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
   the data in. They were ignored before.
+- `-command`, `-ready`, `-write` and `-read` refuse a shell operator such as `&&` or
+  `|` with exit code 2, unless it is quoted or escaped. They run without a shell, so
+  it was passed on as an argument, and the data checks could be ok although nothing
+  was stored.
+- With `-write`, `recreate` and `old data` say when `-read` printed nothing, so that
+  only its exit code was compared.
+- A flag after the image names, or another wrong number of arguments, is named in
+  one line that points to `larxus -h`. The whole usage text was printed before.
 
 ### Fixed
 
+- An image that exits while `-write`, `-read` or `-health` runs in it is reported as an
+  exit, with its log, also when Docker reports the exit late. It could count as a
+  command that failed, or stop the run with Docker's error. A run with a command that
+  really fails now takes a few seconds longer.
+- Without `-ready` and without a `HEALTHCHECK`, a `-write`, `-read` or `-health`
+  command that fails on a new image that may still be starting is not checked and
+  asks for `-ready`, not a break. So is `data placement` when `-write` failed and
+  the image wrote nothing to the volume. A new image that was only slower to start
+  broke these checks. A `-read` that fails after `-read` and `-write` succeeded in
+  the first run is still a break. A real break can now end with exit code 0, unless
+  `-require` names the check.
+- `data placement` is not checked, not a break, when the `-write` command is not in
+  the new image and that image wrote nothing to the volume, also when readiness was
+  known. It asks for a command that both images have, as `recreate` does. It stays a
+  break when the old image wrote a file there before `-write` ran and kept it.
+- `old data` is not checked, not a break, when the new image fails on the data of an
+  old image that was killed while it may still have been starting and that did not
+  show that it could still read it. The same image could be a break against itself.
+- `recreate` is not checked, not a break, when a new image that may still have been
+  starting was killed at its first stop, then does not restart and did not show that
+  it could read its data. The same image could be a break against itself.
+- Every container of a run uses the image that its tag named at the start. When a tag
+  moved during a run, later containers used another image.
 - A `-ready` command that one image does not have stops the run with exit code 2 and
   names the image. It was reported as a break of the new image or a failed
   baseline.
-- When the old image has no `VOLUME`, momus uses the ones of the new image. The
+- An image that exits while larxus starts a command in it is no longer taken for an
+  image without that command. The report says that it exited and shows its log. With
+  `-ready` the run stopped with exit code 2, and with `-read` `old data` could be
+  skipped.
+- When the old image has no `VOLUME`, larxus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
 - The report shows up to 25 log lines of a container that exits, not 6, and says
   when earlier ones are left out. The reason was cut off when an image prints
@@ -25,9 +81,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
   one was noted as written outside.
+- `ports` also compares UDP ports. When the new image no longer listened on one, the
+  check was ok. When only one image has a UDP port, larxus starts that image again, and
+  counts the port only when each start has it.
+- `ports` is skipped only for more than about 20,000 sockets, not for about 400.
 - `old data` is a break when the new image can read the data of the old one but not
   write to it, for example after a change from root to another user. It was ok
   before. An image that is killed only when it stops on the old data gets a note.
+- `old data` no longer breaks at random for a file that the new image writes only
+  when it starts on an empty volume. Such a file counted as written later when the
+  image was ready within the same second. It is skipped when the files of the new
+  image keep changing while larxus lists them.
+- An image that exits by itself a few seconds after it is ready, for example because it
+  has no network, is no longer a break of `start` when the old image does the same.
+  larxus runs the old image once more before it blames the new one, and stops with exit
+  code 2 when both exit.
+- `recreate` and `old data` are skipped, with the advice to add `-write`, when there is
+  no `-write` and `-read` prints nothing on standard output on both images. They were
+  ok before, although no data was checked. `old data` still says when the new image was
+  killed on the old data.
+- When `-read` prints nothing on standard output on both images, another or a new
+  warning is no longer a break of `old data`. It is a note, or a skip without `-write`,
+  which skips `recreate` too, and both checks name the lines of the old answer that
+  are missing. A new image that prints nothing at all where the old one printed something
+  is still a break. With `-fail-on-warning`, so is a new line on standard error, or a
+  lost one. Without it, a loss that shows only on standard error is a note with exit
+  code 0, and `-require 'old data'` accepts it.
+- `recreate` no longer says `DATA LOST` when `-read` only printed more after the
+  container was recreated, or other lines where it printed nothing on standard output
+  before. It says what changed, and it is still a break. Without `-write`, it no
+  longer names `-write` when the old image does not read the same from its own data.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 - The same lines of `-read` in another order are a note, not a break. `old data`
@@ -36,8 +119,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   changes its own order no longer makes both checks a skip.
 - Lines of `-read` that differ only in the white space at their ends, such as the
   indent, are a note too, not a break.
-- When the new image does not read the old data, `old data` names a line that is
-  missing, or one that is too many. It showed only the first line of the new answer.
+- When the new image does not read the old data, `old data` names the lines that are
+  missing, up to four, or one that is too many. It showed only the first line of the new answer.
+- Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
+  an old image that may still be starting. When it has no open port, or is killed when
+  it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so
+  a port that closed could be missed. A break of the new image says when that image
+  may not have finished starting.
+- `data placement` is a break when the new image keeps less than half of the data in
+  the volume and writes a similar amount elsewhere. One small file in the volume was
+  enough for ok or a note. A place outside the volumes that both images write to, but
+  where the new one writes much more, is a note.
 
 ### Security
 
@@ -51,7 +143,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `app:...@/shop`. What follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=`
   in the output is hidden even when it is not from `-e`.
 - A value from `-e` is also hidden when an image prints it URL-encoded.
-- momus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
+- larxus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
   password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
   `-v` it is instead.
 
@@ -102,5 +194,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   image did not use.
 - `shutdown` says so when only the old image ignores the stop signal.
 
-[Unreleased]: https://github.com/phuoctmse/Momus/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/phuoctmse/Larxus/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/phuoctmse/Momus/releases/tag/v0.1.0

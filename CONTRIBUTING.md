@@ -1,8 +1,8 @@
 # Contributing
 
 Read [README.md](README.md) first. Work is tracked in
-[issues](https://github.com/phuoctmse/Momus/issues). A small place to start is
-the [good first issue](https://github.com/phuoctmse/Momus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[issues](https://github.com/phuoctmse/Larxus/issues). A small place to start is
+the [good first issue](https://github.com/phuoctmse/Larxus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 label. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Issues
@@ -12,7 +12,7 @@ label. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 - Use the matching form: bug, wrong result, feature request or task.
 - Never paste secrets. Remove them from commands, output and logs.
 - Security reports do not go in issues. Use the
-  [private form](https://github.com/phuoctmse/Momus/security/advisories/new).
+  [private form](https://github.com/phuoctmse/Larxus/security/advisories/new).
   See [SECURITY.md](SECURITY.md).
 
 ## Build
@@ -20,10 +20,10 @@ label. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 You need Go 1.27+ and Docker. There are no Go dependencies.
 
 ```sh
-go build -o momus .
+go build -o larxus .
 ```
 
-momus talks to Docker over a unix socket, or over a named pipe on Windows.
+larxus talks to Docker over a unix socket, or over a named pipe on Windows.
 CI tests the named pipe only against a server made by the unit tests. It was
 tried by hand with Docker Desktop (Docker 29.9.3).
 
@@ -32,18 +32,18 @@ tried by hand with Docker Desktop (Docker 29.9.3).
 ```sh
 go vet -tags e2e ./...
 go test ./...
-go test -tags e2e -count=1 ./e2e
+go test -tags e2e -count=1 -timeout 18m ./e2e
 ```
 
 The first two need no Docker. The unit tests also fail when code has a comment.
 The last one needs Docker and no registry. It builds its own images, removes
-them at the end, and fails if it leaves a container or volume behind. It ignores what momus or another test run creates on
-the same Docker. Do not run `momus clean` meanwhile: it also removes what a
+them at the end, and fails if it leaves a container or volume behind. It ignores what larxus or another test run creates on
+the same Docker. Do not run `larxus clean` meanwhile: it also removes what a
 running test uses.
 
 A test run that was killed leaves its images behind. When no other test run is
 active, remove them with
-`docker image prune --all --filter label=momus-fixture`.
+`docker image prune --all --filter label=larxus-fixture`.
 
 | System | Notes |
 | --- | --- |
@@ -55,7 +55,7 @@ active, remove them with
 On Windows:
 
 ```powershell
-scripts/dev.ps1 run <momus arguments>
+scripts/dev.ps1 run <larxus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
@@ -78,6 +78,9 @@ committed programs differ.
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 ```
 
+It checks the code that is built for your system. CI also checks the code for
+Windows. To do that on Linux or macOS, write `go run -exec 'env GOOS=windows'`.
+
 Use this version. Another one finds other things. CI also runs shellcheck,
 PSScriptAnalyzer and actionlint, see the `scripts` job in
 [ci.yml](.github/workflows/ci.yml).
@@ -99,7 +102,7 @@ PSScriptAnalyzer and actionlint, see the `scripts` job in
 | A check that did not run is `Skip` with a reason, never `OK`. | It must never be counted as passed. |
 | No rule may name a product. Judge by comparing the two images. | You name two images and there is no rule to write for each product. |
 | If the old image fails, stop with a `BaselineError`. | There is nothing to compare with, and the new image is not to blame. |
-| Standard library only, unless a dependency is agreed on first. | momus has no Go dependencies. |
+| Standard library only, unless a dependency is agreed on first. | larxus has no Go dependencies. |
 
 More rules for code are in [docs/CODING_RULES.md](docs/CODING_RULES.md). Do not
 write comments in code. Only lines a tool needs are allowed: `//go:build`,

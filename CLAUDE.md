@@ -1,4 +1,4 @@
-# Momus
+# Larxus
 
 Compares how two container images behave. Read README.md first.
 
@@ -28,6 +28,7 @@ Compares how two container images behave. Read README.md first.
 - `internal/compare/observe.go`: runs one image, collects facts
 - `internal/compare/lines.go`: compares what `-read` printed, line by line
 - `internal/compare/written.go`, `ports.go`: where data went, open ports
+- `internal/compare/moved.go`: did data move out of a volume, by size
 - `internal/compare/writable.go`: can the new image write to the old data
 - `internal/compare/judge.go`: turns facts into checks (`judge`)
 - `e2e/`: real containers built FROM scratch; one broken image per check
@@ -43,7 +44,7 @@ Run all of these:
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 go vet -tags e2e ./...
 go test ./...
-go test -tags e2e -count=1 ./e2e
+go test -tags e2e -count=1 -timeout 18m ./e2e
 ```
 
 If you changed a script or a workflow, also run what the `scripts` job in
@@ -52,17 +53,17 @@ A new check needs one image that breaks it, and `base` and `rebuilt` must stay a
 
 ## On Windows
 
-`momus.exe` reaches Docker through its named pipe, and all tests run natively.
+`larxus.exe` reaches Docker through its named pipe, and all tests run natively.
 Only there do they test the pipe. `scripts/dev.ps1` needs Go and Docker Desktop
 (Linux containers):
 
 - `scripts/dev.ps1 test`: vet and unit tests, no Docker
-- `scripts/dev.ps1 run [flags] OLD NEW`: momus, with its own flags and exit code
+- `scripts/dev.ps1 run [flags] OLD NEW`: larxus, with its own flags and exit code
 - `scripts/dev.ps1 e2e`: the e2e tests, in a separate Docker daemon
 
 If scripts are blocked, put `powershell -ExecutionPolicy Bypass -File` in front.
 
-`run` runs momus in a Linux container and gives it the Docker socket (the same as
+`run` runs larxus in a Linux container and gives it the Docker socket (the same as
 root on Docker's VM). The images under test do not get it.
 `e2e` uses a privileged container and mounts the source read-only. It removes
 tool images it had to pull; `docker pull` them first to keep them.

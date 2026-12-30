@@ -3,6 +3,19 @@
 Code in this repository has no comments. This file holds the reasons that the
 code cannot show.
 
+## Arguments
+
+- Reading flags stops at the first image name. larxus does not accept flags after
+  it, because then it is unclear where an image name ends and a command begins.
+  It names the flag instead, also when only one image name came before it.
+- What comes after the images may hold a secret, such as the value of a late `-e`.
+  So only the names of flags that larxus has are printed. An unknown one after the
+  images is not repeated: `-pSECRET` would show the secret.
+- The word before the late flag is not printed either. In `-e PASSWORD hunter2 -json`
+  it is a password, and no pattern can tell that from an image name.
+- An unknown flag before the images is still printed, up to its `=`, so `-pSECRET`
+  is shown there. That message comes from Go's `flag` package.
+
 ## Running the two images
 
 - Both images run at the same time and with the same options.
@@ -15,7 +28,7 @@ code cannot show.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
 - An old image without a `VOLUME` may still keep data. The new image's `VOLUME`s
-  are then the best guess, and momus says that it uses them. Otherwise a rollback
+  are then the best guess, and larxus says that it uses them. Otherwise a rollback
   to an image that has one would be compared without its data.
 - `-write` and `-read` without any volume are refused. Nothing could survive the
   container, so every check that uses them would be skipped.
@@ -25,21 +38,55 @@ code cannot show.
   `ENTRYPOINT` can break under it, and the report should show that.
 - An empty `-command` counts as not given, like the other command flags. Docker
   cannot clear a `CMD` this way: it uses the image's own when it gets none.
-- If the old image itself does not work, there is nothing to compare with. momus
+- `-hostname` goes to every container of the two images, also the one on the old
+  data. An image that stores its data under its host name finds it only then.
+- There is no fixed host name by default. Docker gives each new container another one,
+  so people who set none lose such data when they recreate the container. A default
+  would hide that. The skips of `recreate` and `old data` name the flag instead, as
+  long as it was not given.
+- Docker judges the host name, as it does for capabilities. An empty one counts as
+  not given. From 29.7.0 on, Docker refuses one that is too long when the container is
+  created, so larxus stops with Docker's message and blames no image. Before that the
+  container fails to start, tried with 29.6.2, and larxus says that the old image does
+  not pass. The exit code is 2 either way.
+- The accepted limit of that: Docker accepts names that a service may not, such as
+  `mq 1` for RabbitMQ, and with `-ready` larxus then says that the old image does not
+  pass, with exit code 2 and the name only in the log. Without `-ready`, a service that
+  fails late counts as started.
+- If the old image itself does not work, there is nothing to compare with. larxus
   then stops with a `BaselineError`.
+
+## Which images and versions were used
+
+- A tag can move during a run. larxus looks up each image once and creates every
+  container from the ID it got, so the reported ID is the one that ran. Messages
+  still use the name that was typed.
+- Docker's containerd image store lists a digest for every image, also for one that
+  was only built here. That digest is the image's own ID. larxus reports it only when
+  Docker says that the image was pulled from that repository or pushed to it.
+- Docker says so from API version 1.53 on. With an older one that uses this store,
+  the digest is left out. The ID is then the same hash, so only the name of the
+  repository is lost.
+- When an image is in several repositories, the digest is of the one that was typed,
+  or else of the first one.
+- When Docker does not tell its version, the report says so, and the run goes on.
+  The version changes no check.
+- What is not known is left out of `-json`.
+- The text shows 12 digits of a hash, as Docker does. `...` after a digest says that
+  it is cut, because Docker cannot pull by such a short one.
 
 ## Limits
 
 - `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.
   They apply to every container of a run, so a limit that the old image cannot
   stand ends in a `BaselineError`.
-- `docker run -m` alone also allows as much swap as memory. momus allows none:
+- `docker run -m` alone also allows as much swap as memory. larxus allows none:
   otherwise the same image would be killed on a machine without swap and only
   be slow on one with swap. A kernel that cannot limit swap ignores this.
 - Docker drops a memory limit with only a warning when the machine cannot apply
-  it. momus reads the limit back and stops when it is gone, because the result
+  it. larxus reads the limit back and stops when it is gone, because the result
   would be about a run without a limit.
-- Docker checks the capability names, so momus needs no list that goes stale.
+- Docker checks the capability names, so larxus needs no list that goes stale.
 - With a read-only root, the volumes under test stay writable. Docker still
   lists changes and reads files, so finding where data went works as before.
 
@@ -55,9 +102,11 @@ code cannot show.
 - Removing a container also removes its anonymous volumes.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
-- Every resource has the label `io.github.phuoctmse.momus`. `momus clean` finds
+- Every resource has the label `io.github.phuoctmse.larxus`. `larxus clean` finds
   what to remove by that label, whatever its value. The value is the client's
-  `Owner`. momus always uses the same one, and only the end-to-end tests set it.
+  `Owner`. larxus always uses the same one, and only the end-to-end tests set it.
+- `larxus clean` also removes what has `io.github.phuoctmse.momus`, the label of
+  Momus v0.1.0, asked for on its own because Docker joins label filters with AND.
 
 ## Readiness
 
@@ -65,17 +114,186 @@ code cannot show.
   or staying up for the `-settle` time when there is nothing to ask.
 - It takes two passes in a row. Some images start a temporary server first, set
   it up, and then restart.
-- When the `-ready` command cannot be started, momus asks again. The container
+- Staying up is only a guess: the image may still be setting up. It is decided for
+  each image on its own, because one can have a `HEALTHCHECK` and the other not.
+- After such a guess, an old image without an open port, or one that is killed when
+  it stops, proves nothing. There is nothing to compare with, so `ports` or
+  `shutdown` is skipped and asks for `-ready`, whatever the new image did. The two
+  checks used to say that neither image has a port, or that both ignore the stop
+  signal, and a port that closed was missed.
+- When only the new image lacks the port or is killed, that stays a break. The old
+  image did it in the same time, and a skip would hide a real fault. After a guess
+  the report adds that the new image may not have finished starting.
+- A longer `-settle` only moves the problem, because the time an image needs depends
+  on how busy the machine is.
+- The accepted limits of that: a new image that is only slower can still give a false
+  break. An old image that had opened only some of its ports when larxus looked can
+  still hide that another one closed. An image that is stopped while it is setting up
+  may stop on its own then, but not once it runs. An old image that really has no port
+  needs `-ready` or a `HEALTHCHECK` for a result.
+- A `-write`, `-read` or `-health` command that fails after such a guess of the new
+  image may only have run too early. `recreate` or `health command` is skipped and
+  asks for `-ready`. larxus does not run the command again: `-write` may not be safe
+  to run twice, and with `-write` alone there is nothing safe to wait for.
+- A new image that wrote nothing to a volume after its `-write` failed makes `data
+  placement` a skip then. Data that it wrote to another place stays a break. A
+  `-write` command that is not in the new image makes it a skip without that advice,
+  because `-ready` does not add it.
+- That missing command makes it a skip also when readiness was known: the new image
+  lost nothing, the command could not run. It stays a break when the old image wrote
+  to an emptied volume without `-write`: a file was there when the old image was ready,
+  before `-write` ran, and was still there after the stop. A `-write` that runs would
+  not add that file. A file that is gone after the stop, such as a process ID file,
+  does not count. A file that the image ships at that path does, because Docker copies
+  it into an empty volume and larxus cannot tell it apart.
+- After a guess the missing command is a skip even then, because a slow new image may
+  not have written its own files yet.
+- The accepted limits of that: a real break ends as "not checked" when the old image
+  writes on its own only after it is ready or only at the stop, when it replaces its
+  files under new names, or when larxus could not list them because they kept
+  changing. An old image that only creates an empty folder counts as writing nothing.
+- When the new image writes any new file of its own outside the volume, the missing
+  command still ends in a break, because data in another place is judged first. That
+  can be a false break.
+- A volume that shrank while another place grew by a similar amount stays a break of
+  `data placement`, also after a failed `-write`: that rule needs files left in the
+  volume and data that shows up outside. For an emptied volume, another place counts
+  as holding the data when it is new or grew by at least 1 MB, the same places that the
+  report then names.
+- `data placement` decides in this order: data moved out by size is a break; an emptied
+  volume with data in another place is a break; an emptied volume with a missing
+  `-write` command is a skip, or a break when readiness was known and the old image
+  wrote there on its own; an emptied volume after a failed `-write` and a guess is a
+  skip; an emptied volume is a break.
+- `recreate` decides in this order: the checks that need no command of the new image; a
+  missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
+  a skip after a guess; then changed, empty and other answers are judged, which a guess
+  does not soften.
+- When the new image was ready by a guess and was killed at its first stop, the kill may
+  have broken its own data. A new image that then does not restart makes `recreate` a
+  skip, which still shows why it failed. It stays a break when `-read` answered in the
+  first run and `-write` did not fail, when the new image read the same back after the
+  restart and only then exited, and when it left no file in any volume, because then
+  the restart begins like the first run.
+- That rule is only for a restart that fails. An image that restarts and prints other
+  data had answered `-read` before, so it was ready in time. This keeps the main thing
+  `recreate` finds: data written outside the volume. `-fail-on-warning` changes nothing
+  here, because `recreate` does not look at warnings.
+- `old data` needs no such rule: it runs on the volumes of the old image, which the
+  kill of the new one did not touch.
+- `old data` decides in this order: a break that no guess explains; then files that
+  cannot be written are a break; then a failure that a guess explains is a skip, first
+  for a killed old image without proof, then for the new image; then the `-write` and
+  shutdown rules; and last `-fail-on-warning` makes a note a break.
+- A break of `-fail-on-warning` comes from a `-read` that succeeded, so a guess does not
+  explain it. When `-write` also fails on the old data, `old data` stays a break.
+- When the old image was ready by a guess and was killed when it stopped, the kill
+  may have broken its data. The proof that it did not is that the old image restarted
+  and read its data back. Without it, a new image that does not start on the data, or
+  whose `-write` fails there, makes `old data` a skip. This comes before the rules
+  below, whatever the new image did before. The skip still shows why it failed.
+- A new image whose `-read` answered in its first run, and whose `-write` did not
+  fail if there is one, was ready in time. A `-read` that fails after the container
+  is recreated, or a `-read` or `-write` that fails on the old data, stays a break.
+  Without that success `old data` is skipped.
+- A break also stays when waiting cannot explain it: an image that exits, and
+  `-read` that succeeds but prints something else. The one exception is in `recreate`:
+  an exit on the restart, after a guess and a kill at the first stop, can be a skip.
+- A `-health` command that is missing in the new image stays a break, because waiting
+  does not add it. This is only so when Docker's answer says that the command is
+  missing and the container still runs. A program that the shell of `-health` cannot
+  find does not count.
+- Old files that the new user cannot write stay a break, also after a killed old
+  image: owners and modes do not come from the kill. The evidence is the same as
+  without a guess. A `permission denied` in the log alone is not enough.
+- The accepted limits of that:
+  - A real break can end as "not checked" with exit code 0 when there is no
+    readiness signal, unless `-require` names that check.
+  - A new image that is fast on its own data but slow on old data, for example
+    because it converts it, can still get a false break.
+  - A slow new image without `-ready` and without `-write` can still get a false break
+    of `data placement`, when it wrote nothing to the volume yet.
+  - After a failed `-write` and a guess, data that moved into a place that both images
+    write to and that grew by less than 1 MB ends as "not checked".
+  - A slow new image without `-ready` that still keeps little in the volume while it
+    unpacks other files can get a false break of `data placement`, because the sizes
+    look like moved data.
+  - A new image whose `-read` already answers while it is still setting up, and that
+    is killed then, can still give a false break in `recreate`. So can a `-read`
+    that succeeds without reading anything, such as `true`.
+  - The old image is stopped once more after its restart, and larxus does not notice
+    a kill at that stop. So `old data` can still be a false break, also for the same
+    image on both sides, and also when the first stop was clean.
+  - Whatever stops the new image from restarting, such as an old lock file, ends as
+    "not checked" in `recreate` when it was killed after a guess, left a file in a
+    volume and did not show that it read its data. Images that ignore the stop signal
+    are common, and a run without `-ready` and `-read` is the default.
+  - A new image that stops at once on SIGTERM in the middle of its setup is not killed.
+    It can leave half-written data too, and still gets a break.
+  - A missing `-write` command, or a `-health` that passed in the first run, does not
+    count as proof that the image was ready.
+- When the `-ready` command cannot be started, larxus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
 - A `-ready` command that is not in the image stops the run with an error. It says
   nothing about the image, old or new: the image may well have started. Without
   readiness no other check means anything, and a report full of skips would end
   in exit code 0.
-- An image can still exit after it became ready, while momus runs its commands.
-  Docker then answers with an error that does not say why. So momus looks at the
+- When a container exits while a command starts in it, Docker can answer with `no such
+  file or directory`, because the process it wanted to join is gone. That reads like
+  a missing command. So before larxus says that a command is missing, it looks whether
+  the container still runs. An exit is then reported as one, with the log.
+- One look is not enough. After an exit Docker said for up to 1.4 seconds that the
+  container still runs, measured in 113 containers on a busy machine. larxus looks for
+  2 seconds.
+- While the `-ready` command cannot be started, larxus looks that long only after
+  `no such file or directory`. A `-ready` that only says "not yet" is asked again
+  without that wait.
+- Docker has other answers for an exit during `-write`, `-read` or `-health`, such as
+  `procReady not received`, `error executing setns process`, or an exit code without
+  any text. A command that fails for its own reason can look the same. So after every
+  failed one, also when Docker returns an error instead of a result, larxus looks for
+  2 seconds before it reports the failure. If the container still runs, the failure
+  stands.
+- A second `-write` often fails on its own, such as `mkdir` of a folder that is there.
+  Only the new image runs it, so a longer look there could blame it alone for an exit
+  that both images have. So larxus waits for it only when its failure is used: never
+  after the recreate, and on the old data only when the `-write` after the recreate
+  passed. It still waits after `no such file or directory` or an error from Docker.
+- The one exception is `executable file not found`. That answer comes from a search
+  inside the container, so an exit does not cause it. Docker gave it for a command
+  that exists only when a missing one ran in the container at the same time, which
+  larxus never does. A command that Docker starts directly and that is given by its
+  name is therefore reported as missing at once, also when the image exits soon
+  after. `-health` always runs through `/bin/sh`, and so does `sh -c` in `-write` and
+  `-read`. There the shell answers `not found`, and larxus waits.
+- The accepted limits of that:
+  - A run with a command that really fails takes up to 2 seconds longer each time
+    larxus looks at the container after its commands. The image runs that much longer,
+    so it can also write that much more before it is stopped. A new image with a
+    failing command so runs longer than the old one.
+  - An image that exits by itself within 2 seconds after a failed command is reported
+    as an exit. When both images exit at about that time in their first run, the extra
+    run of the old image below shows it. It does not follow a later run.
+  - After the recreate, an exit that Docker reports late while the second `-write`
+    runs, and that left only an exit code, is not named.
+  - A missing command given as a path gets the same answer as an exit, so larxus waits.
+    This includes `/bin/sh`, which runs `-health`. If the image exits within those 2
+    seconds, a missing `-ready` command is reported as an exit.
+- An image can still exit after it became ready, while larxus runs its commands.
+  Docker then answers with an error that does not say why. So larxus looks at the
   container after the commands, and an exit counts as a failed start, restart or
   start on the old data, with the exit code and the log. If the container still
   runs, the error is a real one and stops the run.
+- Some images exit by themselves after a while, for example because they have no
+  network. Two containers never run exactly in step, so larxus could see the old one
+  just before its exit and the new one just after. So when the new image exited and
+  the old one was not seen running for 2 seconds longer than that, larxus runs the old
+  one once more, for that long. If it exits too, the run stops with a `BaselineError`.
+- That run gets anonymous volumes, so the data that the old image wrote stays as it
+  is. What its commands print is not compared.
+- The accepted limits of that: an image whose time to live differs by more than 2
+  seconds between runs can still be blamed. So can one that exits just when larxus
+  looks at it in a later run, after its container is recreated or on the old data.
 
 ## Logs
 
@@ -85,11 +303,47 @@ code cannot show.
 
 ## Commands without a shell
 
-- `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
+- `-command`, `-ready`, `-write` and `-read` are split into arguments by larxus.
   Images without a shell can then run them. Quotes and backslashes work.
+- A shell operator that is a word of its own, neither quoted nor escaped, is refused
+  before anything is created. Without a shell it would be one more argument. Some
+  programs then print an error and still exit with code 0, so nothing is stored, both
+  images show the same nothing, and the data checks pass.
+- larxus does not run such a command through `/bin/sh` itself, because that would
+  break images that have no shell. The message names the flag and the operator but
+  not the rest of the command, which may hold a secret.
+- Only `&&`, `||`, `|`, `|&`, `;`, `&`, `<`, `>`, `>>`, `1>`, `2>`, `2>>`, `&>`, `2>&1` and
+  `>&2` count, and only as a whole word. The accepted limit: `a&&b`, `a;` and
+  `2>/dev/null` are still passed on, because such a word can also be meant, as the `&`
+  in a URL.
+- A line end separates arguments like a space, also the one of Windows. So a command
+  of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
+
+## Required checks
+
+- Exit code 0 also covers skipped checks. A job can then stay green while it checks
+  less than before, for example when the new image no longer has the `-read` command.
+- `-require` takes names. A `-strict` that refuses every skip would fail most runs:
+  `health command` is skipped without `-health`, and `user` can never run on some
+  Docker hosts. Who wants that anyway writes `all`.
+- A required check that did not run gives exit code 2, because nothing is known about
+  it. A break still gives 1: it is certain, and a new image that does not start skips
+  most checks.
+- Two notes say something although the check itself did not run: only the old image has
+  a `HEALTHCHECK` and there is no `-health`, or the old image wrote nothing to the
+  volumes and the new one wrote elsewhere. They are marked as `Unchecked`, and
+  `-require` counts them like a skip. The report and its JSON do not show the mark,
+  because without the flag nothing should change.
+- An empty name is refused, not ignored. Otherwise an unset variable in a CI job
+  would turn the flag off without a word. The error does not repeat an unknown name,
+  because what was typed there by mistake may be a secret.
+- The names of a repeated `-require` add up, as for the other repeatable flags. The
+  last one alone would drop a requirement silently.
+- The JSON report has the status of every check, so it stays as it is. The line
+  about required checks goes to standard error.
 
 ## Where data goes
 
@@ -98,33 +352,117 @@ code cannot show.
 - Anonymous volumes count as outside the volumes under test. They disappear with
   the container too.
 - A volume can be mounted inside another one. Docker's archive of the outer folder
-  then holds the files of both. momus counts a file only for the innermost mount,
+  then holds the files of both. larxus counts a file only for the innermost mount,
   because that is the volume that keeps or loses it.
-- Docker's change list names every folder above a change. momus keeps the top
+- Docker's change list names every folder above a change. larxus keeps the top
   of each new tree and the files that were modified in place.
+- A folder of the image that is listed as changed, with nothing listed below it, only
+  has another mode, owner or time. Its files come from the image, so it adds nothing to
+  the counts and the report does not name it. The archive says whether the place is a
+  folder. A new folder counts with all that is in it.
 - When three or more things were written in one folder, the folder is reported
   once.
 - Some places are expected to be thrown away and are ignored, such as `/tmp`,
   `/run`, `/var/cache` and `/var/log`.
+- One small file in the volume, such as a lock, says nothing about where the data
+  is. So `data placement` also compares sizes. Data moved out of a volume, a break,
+  when all of this holds:
+  - The new image keeps less than half of what the old one kept in that volume, and
+    at least 1 MB is missing.
+  - Outside the volumes, the new image writes at least half as much more as is
+    missing. This compares the totals of both images, not each place: a folder with a
+    version or a random name in it is a new place, but holds nothing more.
+- What another volume under test gained is taken off what is missing, because data
+  that moved between two volumes is still kept.
+- A known place that grew by at least 1 MB, to at least twice its size, without data
+  missing from a volume is a note. When the old image wrote nothing to any volume, the
+  advice to name the right folder with `-v` matters more, and the check stays a skip.
+- Half is generous on purpose. Versions preallocate files and rotate logs
+  differently, so sizes alone prove little, and a false break costs trust. Two things
+  must happen at once: the volume shrinks and another place grows. Under 1 MB, an
+  empty database cannot be told from a few settings.
+- The accepted limit of that: moved data is missed when it is under 1 MB, as with an
+  image that has little data yet, when more than half stays in the volume, for
+  example a large preallocated log, or when it is compressed to less than half.
+  It is also missed when the new image drops as much other data outside at the same
+  time, or when another volume under test happens to grow by as much. `-write` and
+  `-read` find those in `recreate`.
+- With a database whose logs are preallocated, the data itself can move out while more
+  than half stays in the volume: with `mysql:8.4`, 102.8 of 195.5 MB stayed, and
+  `recreate` finds it with `-write` and `-read`.
+- A harmless change can still trip it: an image that preallocates much less in the
+  volume and also unpacks programs, or changes the owner of large files, outside it.
+  A file that was only changed in place counts with its whole size. A recursive change
+  of the mode (`chmod -R`) counts in the same way, because Docker then lists every file.
+  neo4j does both when it starts.
 
 ## Ports
 
-- Open ports are in `/proc/net/tcp`, which shows the network of the process that
-  reads it. The host's `/proc` is out of reach when Docker runs in a VM, and the
-  image may have no program to read a file. So momus starts a second container in
-  the network of the first one, with its own small program.
+- Open ports are in `/proc/net/tcp` and `/proc/net/udp`, and in `tcp6` and `udp6` for
+  IPv6. They show the network of the process that reads them. The host's `/proc` is
+  out of reach when Docker runs in a VM, and the image may have no program to read a
+  file. So larxus starts a second container in the network of the first one, with its
+  own small program.
 - That container uses the image under test, because it is already there. Only the
   file system is used: the entrypoint, user and health check are replaced. The
   program is copied in before the start. The first container is not touched.
+- It gets no `-hostname`. Docker refuses a host name for a container in the network of
+  another one.
 - The program runs as nobody, without capabilities, and gets no mounts.
-- It is about 270 bytes of machine code, written in assembly in
+- It is about 350 bytes of machine code, written in assembly in
   `internal/engine/sockets/`. A Go program would add over a megabyte for each
   architecture. The built files are committed because `go install` runs no
   assembler; CI builds them again and compares.
-- It stops with an error when `/proc/net/tcp` cannot be read. `tcp6` may be
-  missing, when IPv6 is off.
-- No table, an error, another architecture or more sockets than fit in the output
-  limit mean that the ports are unknown. The check is then skipped.
+- It stops with an error when `/proc/net/tcp` or `/proc/net/udp` cannot be read.
+  `tcp6` and `udp6` may be missing, when IPv6 is off.
+- It prints a line `udp` between the TCP and the UDP tables. The same state number means
+  something else in each, and their header lines hardly differ.
+- UDP has no state for listening. A socket that is bound and has no fixed peer has
+  state `07` and can get data from anyone, so it counts as a listener. One that is
+  connected has state `01` and does not count. Most DNS clients connect, or use a
+  port from 32768 up.
+- Some servers ask others from random ports below 32768 without connecting, as DNS
+  servers do. That looks like a listener, and each start has other ports. So when only
+  one image has a UDP port open, larxus starts that image again, from empty, on new
+  volumes and with the same commands. The port counts only when that start has it too.
+  Without such a difference there is no extra start.
+- That start also lists the files on its volumes and waits, as the first one did, and
+  then drops the list. Its ports are so read after about the same time. Otherwise a port
+  that opens a second after ready would look like one that the image does not always open.
+- Two starts can share a random port by chance: with 26 of them about once in 50 runs.
+  When the two starts did not have the same ports and a port is still in doubt, there
+  is one more start. A third match by chance is very unlikely, unless the image has
+  several hundred of them. That can still give a false break.
+- Reading twice in one container would not be enough, because a server may keep such
+  a socket for a while. The start on the old volumes is no help either: an image
+  without a volume has none.
+- Ports that were left out are named in the report. Otherwise a port that the image
+  opens only sometimes would disappear without a word.
+- When the image does not start again, or its ports cannot be read, the port may or
+  may not be a break. The check is then skipped and names the port. It counts as not
+  checked and does not fail the run, unless `-require` names `ports`, although the port
+  may really be gone. A port that certainly closed is still a break, and the report adds
+  what is not known.
+- TCP has a state for listening, so a TCP port counts after one look.
+- When readiness was only a guess and the old image has no port that counts, the check is
+  skipped, also when its only ports were UDP ports that were left out. When the old image
+  had no port at all in its first run, there is no extra start, because it could not
+  change that.
+- The accepted limits of that: a UDP port that the old image opens only on some starts,
+  or only some time after it is ready, may be left out, and then its loss is no break.
+  A server that connects its UDP socket to one peer is not seen.
+- An image that opens a UDP port on only some starts can still get a false break, even
+  against itself. Only the image that has the port is started again, not the one that
+  lacks it. So the port counts when the first image happens to open it each time, and
+  the other one, which was started once, did not.
+- IPv4 and IPv6 count as one port. An image that moves from IPv4 to only IPv6 is ok,
+  although a client that has only IPv4 cannot reach it any more.
+- Ports have their protocol in the report, because `53/tcp` and `53/udp` can close on
+  their own.
+- No TCP or no UDP table, an error, another architecture or tables over 4 MiB mean that
+  the ports are unknown. The check is then skipped. 4 MiB hold more than 20,000 sockets.
+  The 64 KiB for the output of commands would be full after about 500, and hide a
+  closed port.
 - The log driver is always `json-file`, because some others cannot be read back.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
@@ -141,17 +479,40 @@ code cannot show.
 - An image can start on old data and read it, but not write to it. This happens
   when it runs as another user. It then loses what is new, often without a
   message, so `old data` looks for it in two ways.
-- The first way needs no command. momus lists what the new image wrote on its own
+- The first way needs no command. larxus lists what the new image wrote on its own
   volume after it was ready, and looks at the same places on the old data. It is a
   break when a place belongs to another uid and only its owner may write.
 - That list is made after the new image ran on the old data, so an image that
   changes the owner when it starts is not blamed.
 - A file that cannot be written may still be replaced by a new one. So when the
   image changed the folder too, the folder decides.
-- momus stays silent when it cannot be sure: a process runs as root, the group or
+- larxus stays silent when it cannot be sure: a process runs as root, the group or
   others may write, or the uid is not known. It does not see access lists.
-- Docker's clock and the clock of momus can differ. The time when an image was
-  ready is therefore Docker's start time plus the time momus waited.
+- To know what was written after ready, larxus lists the new image's volume when it
+  is ready, before the first command, and again after the stop. A file counts when
+  it is new or has another size or time. No clock is compared: Docker's archive has
+  times in whole seconds, so a file written at the start can have the same second as
+  ready. Whether it did changed from run to run.
+- A folder's time has whole seconds too. So a folder also counts as changed when a
+  file in it is new or gone, or when its time is not older than that of the file. The
+  file may then have been replaced, and the folder decides.
+- An overwrite with the same size shows only in the time. So larxus waits 1.1 seconds
+  after a complete list before it runs the commands. What they write then has a later
+  second than everything in the list. The tenth is for Linux, which takes file times
+  from a clock that can be some milliseconds late.
+- The accepted limits of that: what the image writes on its own can be missed until
+  the commands start. That is a write with the same size in the second of the write
+  before it, or one to a file that was not listed yet.
+- larxus lists and waits for the old image too. Otherwise the new image would have to
+  live longer before larxus asks whether it still runs, and a port that opens late
+  could look different. That list is only used when the `-write` command is not in the
+  new image, see Readiness.
+- The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
+  Desktop when only the new image was listed. An image that exits by itself within
+  that time does not pass, old or new.
+- The image still runs while larxus lists its files. When a file shrinks meanwhile,
+  Docker's archive breaks off. larxus tries three times. After that it does not know
+  what was written, and `old data` is skipped unless it has a break or a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -160,6 +521,10 @@ code cannot show.
 - An image that is killed only when it stops on the old data gets a note. It may
   fail to save, or still be busy with converting the data. When there is already a
   note about what it reads, both are shown.
+- When `old data` is not checked, because there is no `-write` and `-read` printed
+  nothing, such a kill does not turn it into a note. The check stays not checked, so
+  `-require` still counts it, and its text names the kill after the advice to add
+  `-write`.
 
 ## Data that -read prints
 
@@ -168,12 +533,90 @@ code cannot show.
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- When the two answers of the new image differ, `recreate` is a break. It says
+  `DATA LOST` when the command fails or a line that was read is gone. When every line is
+  still there and there are more, or nothing was on standard output at first and other
+  lines come afterwards, it says what changed instead. A line that changes by itself,
+  such as a time, cannot be told from a lost value and says `DATA LOST`. A new image
+  that prints only on standard error is still a break when its two reads differ, which
+  is a known limit.
+- Without `-write`, two empty answers prove nothing: there may never have been data to
+  lose. `recreate` and `old data` are then skipped. This comes after every break, so a
+  new image that fails, or cannot start on or write to the old data, is still found.
+  When `-read` prints something, the image made the data itself, and it is judged as
+  usual. With `-write`, two empty answers are not skipped.
+- Only standard output counts as something there. Clients such as `mysql` and
+  `redis-cli` print a warning about a password on the command line on standard error,
+  also when they find nothing.
+- When neither image prints on standard output, standard error that differs is no
+  break, because it may well be only a warning. With `-write` it is a note, without it
+  a skip, in `recreate` and `old data` alike. Both name the lines of the old answer
+  that are missing, so that the loss of an answer is never silent. A new image that
+  prints nothing at all where the old one printed something is still a break: the
+  whole answer is gone. The skip of `old data` that a guessed readiness makes of a
+  failing `-write` names these lines too.
+- Missing lines are named up to four, then counted, and a line is cut after 100
+  characters, to keep the report readable. A line is masked before it is cut, because
+  the masker cannot find a part of a secret.
+- Two accepted limits of that. A real answer that exists only on standard error and
+  changes is only a note without `-fail-on-warning`. A warning that disappears, so that
+  nothing is printed, is still a break.
+- So without `-fail-on-warning`, when the old answer is only on standard error, a lost
+  line is only a note with `-write`, with exit code 0, and `-require 'old data'` accepts
+  a note. The report names the lost line.
+- With the flag, such a lost line makes the note of `old data` a break, also when the
+  new image prints no new line: the flag is asked for to not miss what standard error
+  says. A line that only comes less often counts as lost, and so does a warning that is
+  gone while something else is still printed. Without `-write` the check stays skipped,
+  and `recreate` does not change.
+- Two accepted limits of that. A lost empty line counts as lost, while the rule for new
+  lines ignores empty ones. A line that depends on the moment, such as `loading` or a
+  number of retries, can be a false break for the same image, when both reads of the old
+  image print it and the read on the old data does not.
+- The accepted limits of that: without `-write`, a `-read` that answers only on standard
+  error, or only with its exit code, such as `test -f`, is skipped, also when the image
+  made the data itself. An empty result that still prints a frame, such as `(0 rows)`,
+  counts as data, because larxus knows no client's format. The checks can then be ok.
 - Only standard output is compared. A new image often reads the data and warns
   about it on standard error, as PostgreSQL does when the C library changed. That
   is worth a note, not a break. A command that prints its answer on standard error
   alone is compared by that.
+- The accepted limit of that note: the new image may have damaged the data and only
+  warn. In the PostgreSQL case the new C library sorts text in another way, so an
+  index no longer fits its table. A `-read` that lists the table prints every line and
+  gets a note, while a lookup through the index misses rows. larxus sees only the lines
+  that `-read` prints, so a `-read` that looks values up through the index finds more.
+- `-fail-on-warning` makes that note a break of `old data`. It is off by default,
+  because many warnings are harmless. `recreate` does not look at warnings, with or
+  without it.
+- The note only says that standard error differs from what the old image printed at
+  its first `-read`. That is too weak for a break. So with the flag the lines are
+  compared, and one that the old image never printed is a break, which then names that
+  line. So is a lost line of an answer on standard error alone. Otherwise the note stays
+  as it is.
+- Both answers of the old image count, the first and the one after its container was
+  recreated: some images say that they recovered whenever they start on existing data.
+  For what is new, the order of the lines, white space around them and how often a line
+  comes do not matter. A warning with a time or an ID in it is another line each time,
+  so it is new.
+- Standard output and standard error share the 64 KiB that the client keeps of an
+  answer. A warning after a longer list is not seen, by the note or by the flag. One
+  that was cut off only on the old image looks new. A `-read` that prints less avoids
+  both.
+- What the new image prints on its own data does not count as known. So a warning that
+  has nothing to do with the old data, such as a notice that an option will be removed,
+  is a break with the flag too.
+- The new image runs `-read` once on the old data. A warning that only appears from the
+  second read on is not seen.
+- `-fail-on-warning` without `-read` is refused. It could never find anything, and a CI
+  job would look stricter than it is.
 - If the old image prints nothing either, the exit code of `-read` is all there is
-  to compare.
+  to compare. With `-write`, `recreate` and `old data` then say so and keep their
+  status: a command such as `test -f` prints nothing and is a good check, but a `-write`
+  that stored nothing looks the same. Without `-write` they are skipped instead, and
+  the skip already says that `-read` printed nothing. No check says that only the exit
+  code was compared when the new image printed something, because that was compared,
+  nor when it found a break, which has its own reason.
 - Two versions often list the same things in another order. So the lines are
   compared without their order, but a line that comes twice must come twice. The
   same lines in another order are a note that says so, in `recreate` and in
@@ -188,7 +631,7 @@ code cannot show.
 - Empty lines do count, because an empty value may be one. An empty line at either
   end of the answer is trimmed, so moving it there or away is still a break.
 - On the old data, a line that is missing or a line too many is a break. The report
-  names a line that is missing, because the first line of the answer rarely shows
+  names the lines that are missing, because the first line of the answer rarely shows
   what is wrong. When the old image printed nothing, any output is a break too.
 - The client keeps 64 KiB of an answer, and the rest is cut off before the lines are
   compared. So for a longer answer, another order can still be a break. It then
@@ -222,7 +665,7 @@ code cannot show.
   byte may be there as it is or as `%` with its hex code. This also hides a plain
   password that the image puts into a URL.
 - An `@` or `/` that should have been encoded makes the end of the password unclear,
-  and so does a list of hosts that each have a password. momus then hides every
+  and so does a list of hosts that each have a password. larxus then hides every
   reading. This can hide a host name too, which is better than to show a
   password. A reading that ends early and is under four characters is left out:
   `P@ssw0rd` would hide every `P`.
@@ -235,7 +678,7 @@ code cannot show.
   A quote with a letter or digit behind it does not end it, as in `it's`. An empty
   value stays visible, and so do `tokens=5` and `wrong password for user`.
 - This is done twice. The passwords in the values of `-e` are hidden wherever they
-  are printed, unless they are under four characters or a boolean. Then momus hides
+  are printed, unless they are under four characters or a boolean. Then larxus hides
   what follows such a name in the output, whatever it is. The value may be cut there,
   too short to hide everywhere, or not come from `-e`. So `use_token=true` in a log
   is hidden too, but the rest of the line stays.
@@ -253,7 +696,7 @@ code cannot show.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole. Their decoded length counts. Otherwise the encoded first part of a
   password could come before the whole password, and the rest would stay visible.
-- momus does not repeat a value that it refuses. A password can stand there by
+- larxus does not repeat a value that it refuses. A password can stand there by
   mistake, as in `-e PASSWORD:hunter2`, and the masker does not know it. So the
   message for `-e` and `-v` says which one is wrong by its position, and the one for
   `DOCKER_HOST` leaves out the value.
@@ -283,16 +726,30 @@ code cannot show.
     like the next URL of a list
   - an encoded value that is not in a URL or a parameter, when the image decodes it
   - one that was typed where an image name belongs: `-e PASSWORD= hunter2 old` makes
-    `hunter2` the old image. momus cannot tell a password from an image name, and
+    `hunter2` the old image. larxus cannot tell a password from an image name, and
     people need to see which image is missing.
   - one in the wrong place that Go's `flag` package or Docker refuses, such as
     `-memory hunter2` or `-user hunter2`: their messages repeat the value
   - one in the path of a `unix://` or `npipe://` address in `DOCKER_HOST`: when Docker
     does not answer there, people need to see which address was tried
 
+## PowerShell check
+
+- `scripts/analyze.ps1` runs the rules of PSScriptAnalyzer one at a time. Version 1.25.0
+  runs all rules for a file in parallel, and they share objects of PowerShell that only
+  one thread may use.
+- The usual result was a crash of `PSUseCorrectCasing` with "Object reference not set to
+  an instance of an object" ([PSScriptAnalyzer #1708](https://github.com/PowerShell/PSScriptAnalyzer/issues/1708)).
+  Rarely a finding was missing or made up, and trying again cannot repair that.
+- The crash was reproduced on Linux with the versions of the runner. The logs of CI
+  have no stack trace, so that it is the same crash there is likely, not proven.
+- A rule that still crashes gets three tries. A finding is never tried again, and a rule
+  without a result fails the job. The script prints the stack trace.
+- The exit code is 1 and not the number of findings, because 256 of them would be 0.
+
 ## Docker API
 
-- The client covers only the calls momus needs, over a unix socket or, on
+- The client covers only the calls larxus needs, over a unix socket or, on
   Windows, a named pipe. The host name in `http://docker` is a placeholder, and
   nothing leaves the machine.
 - A pipe on another machine is refused, because Docker would then run there. A
@@ -304,17 +761,32 @@ code cannot show.
 - Any program can create a pipe with Docker's name while Docker is not running.
   The pipe is opened so that its server sees an anonymous client and cannot act
   as the user.
-- A pipe is busy when all its instances are taken. That passes quickly, so momus
+- A pipe is busy when all its instances are taken. That passes quickly, so larxus
   asks again for up to 10 seconds.
-- momus sends no input to the commands it runs. So the request never has to be
+- larxus sends no input to the commands it runs. So the request never has to be
   half-closed, which a byte pipe cannot do. The answer ends when Docker closes
   the pipe or sends an empty message, and Go reads both as the end.
 - The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
   it, and `net/http` would then take its own deadline for a client that is gone.
+- That server waits for a client on an event of its own, whose low bit keeps the
+  result off Go's completion port. Without the event, the wait ends only when Go
+  takes the result off that port, which an idle Go program may not do for a while.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
   arrived is still the best message there is.
+
+## Release build
+
+- CI builds a snapshot of the release, because `release.yml` runs only after a tag
+  is pushed. It is a whole release without publishing, not only the builds: a file
+  that is missing from an archive stops a release too.
+- `goreleaser check` runs as well, because it fails on a deprecated option. A release
+  only warns about it. The option stops working in a later version, and it can only
+  appear when a pull request changes the configuration or the version. Other
+  warnings do not fail the job: a snapshot always warns that it does not publish.
+- The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
+  there, so CI cannot test another version than the one that releases.
 
 ## End-to-end tests
 
@@ -325,19 +797,46 @@ code cannot show.
   ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
 - Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
   and no command should be starting in the container when it is killed.
+- `leaks` and `leaks2` keep one small file in the volume and write 3 MB outside, where
+  `large` and `large2` write only a small file. With `leaks` both write to the same new
+  folder. With `leaks2` the folder is in the image and the file names differ.
+- `touches` changes only the mode of a folder that holds a file of the image, and
+  writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
+- `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
+  `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
+  32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
+  start has others. `crowded` has 600 UDP sockets and another TCP port.
 - `reversed` prints the stored lines from last to first, and `drops` leaves out the
   last one. Their tests store a value of three lines.
+- `alarmed` prints the warning of `warns` and one more. With `RECOVER`, `-read` warns
+  only when the image started after the value was stored, as after a restart.
+- `slow` opens its port and handles the stop signal only after the time in `SLOW`. Its
+  test hardly depends on the speed of the machine. Without `-ready` that time is an
+  hour, so the image never gets there. With `-ready` it is twice the settle time, and
+  the command connects to the port, so larxus waits as long as it takes. One case does
+  depend on it: when only the new image is slow and there is no `-ready`, the old image
+  must open its port within the settle time. It does nothing slow before that.
+- `halfway` is like `slow`, but leaves a mark in the volume while it sets up, and does
+  not start on data that has an unfinished one.
 - `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
   goes on when a write fails. `open` lets everyone write to the folder, but not to
   the files, so only the `-write` command shows the problem. It changes the mode
   itself, because not every Docker version applies `COPY --chmod` to the folder.
+- `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
+  file that all may change. They wait for the start of a second first, so that this
+  write and ready fall into the same second in nearly every run.
+- `quiet` and `bare` write no file of their own when they start. `bare` also has no
+  shell, so a `-write` command that runs a shell is missing there. Every other image
+  with a volume writes there at the start, which keeps the break.
+- `hostname` stores its data in a folder named after its host name. `base` does not, so
+  it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
-  uses it in its image tags and as the value of momus's label, and looks only
+  uses it in its image tags and as the value of larxus's label, and looks only
   for leftovers with that value. The client sets the label itself, so it is also
   on what an interrupted run created. Comparing lists from before and after
   would blame one run for what the other creates.
@@ -349,6 +848,36 @@ code cannot show.
 - The images are removed by name and with `--force`, which accepts names that
   do not exist. So it also works when a build failed halfway.
 
+## CI
+
+- `commits` has its own workflow, because only that job reads the title of a pull
+  request. An edited title or description then starts nothing else.
+- A new `ci` run for a pull request cancels the older one. A push to `master` has no
+  pull request number, so its group is its own run ID and nothing cancels it.
+- macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
+  the matrix, so a skipped matrix job would not report the name that the ruleset
+  requires. A skipped plain job reports its name, and counts as passed.
+- macOS is skipped on pull requests only while the repository is private.
+- The end-to-end tests take almost 10 minutes on the runners, which is also the default
+  limit of `go test`. So the `e2e` jobs, here and in `release.yml`, may take 20 minutes,
+  and the command names its own limit of 18. `go test` then stops a test that hangs
+  before the job is stopped, and prints which one it was.
+
+## Releases
+
+- Anyone who may push a tag can put it on any commit. So `release.yml` first checks
+  that the commit is on `master`, then runs the tests itself. An earlier CI run is
+  not trusted: it may have failed, been cancelled or never have run on this commit.
+- Only the last job may write, and it needs all the others. When one of them fails
+  or is skipped, GitHub skips it, and nothing is published.
+- The check needs the whole history. In a shallow checkout git does not know
+  `master`, and then it stops the release too.
+- `actions/checkout` fails when the tag no longer points to the commit that started
+  the run. So a tag that is moved meanwhile cannot release an untested commit.
+- GitHub takes `release.yml` from the tagged commit. A tag on a commit from before
+  this check, or on a branch that changed the file, is not stopped by it. Only a
+  rule for tags in the repository settings can do that.
+
 ## Comment check
 
 - `tools/nocomments` uses `go/parser` for Go. The other file types have small
@@ -357,3 +886,18 @@ code cannot show.
   refuses every `#` outside quotes there. Put such a word in quotes.
 - A `#` in a YAML block scalar is text for YAML, so the check accepts it. This
   includes shell comments in the `run: |` steps of a workflow. Review those.
+
+## Daily vulnerability scan
+
+- `vulnerabilities.yml` runs the `govulncheck` command of `ci.yml` once a day, so a
+  new finding shows up without a pull request. It cannot be a job of `ci.yml`: a
+  schedule there would start every other job too.
+- Its job is not called `govulncheck`, because the ruleset requires a check with
+  that name.
+- The version of `govulncheck` is in both files. Change it in both.
+- A finding makes the run fail. GitHub then tells the user who last changed the
+  `cron` line, or who last enabled the workflow again, if that user has
+  notifications for Actions turned on. Nobody else is told.
+- In a public repository, GitHub turns the schedule off after 60 days without
+  activity. The scan then stops without a failed run. Enable the workflow again on
+  the Actions tab.

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 type dyingDocker struct {
@@ -52,7 +52,8 @@ func (f *dyingDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 
 		fmt.Fprint(res, `{"Id":"command","Processes":[["1","0"]]}`)
 	case "json":
-		fmt.Fprintf(res, `{"State":{"Running":%t,"ExitCode":3}}`, id != f.dies || !f.dead)
+		running := id != f.dies || !f.dead
+		reply(res, engine.Container{ID: id, State: engine.ContainerState{Running: running, ExitCode: 3}})
 	case "changes":
 		fmt.Fprint(res, `[]`)
 	case "archive":

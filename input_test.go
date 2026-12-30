@@ -54,6 +54,23 @@ func TestRefusedValueIsNotRepeated(t *testing.T) {
 	}
 }
 
+func TestFailOnWarningIsOffUnlessAsked(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"-read", "get"}, false},
+		{[]string{"-read", "get", "-fail-on-warning"}, true},
+	} {
+		options, err := parseOptions(t, test.args...)
+		if err != nil || options.FailOnWarning != test.want {
+			t.Errorf("%q: got %t, %v; want %t", test.args, options.FailOnWarning, err, test.want)
+		}
+	}
+}
+
 func TestOrdinal(t *testing.T) {
 	t.Parallel()
 
@@ -63,5 +80,14 @@ func TestOrdinal(t *testing.T) {
 		if got := ordinal(number); got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
+	}
+}
+
+func TestFailOnWarningNeedsRead(t *testing.T) {
+	t.Parallel()
+
+	_, err := parseOptions(t, "-fail-on-warning")
+	if err == nil || !strings.Contains(err.Error(), "-fail-on-warning needs -read") {
+		t.Errorf("err = %v, want advice to add -read", err)
 	}
 }

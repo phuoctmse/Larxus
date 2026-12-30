@@ -3,14 +3,16 @@ package compare
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/phuoctmse/momus/internal/engine"
+	"github.com/phuoctmse/larxus/internal/engine"
 )
 
 const (
 	readyPollInterval      = 300 * time.Millisecond
+	exitNoticeTime         = 2 * time.Second
 	consecutivePassesReady = 2
 	shownLogLines          = 25
 	exitKilled             = 137
@@ -20,6 +22,24 @@ const (
 type Probe struct {
 	Ran, OK, CommandMissing bool
 	Output, Stdout, Stderr  string
+}
+
+func (p Probe) mayComeFromExit() bool {
+	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
+}
+
+func (p Probe) failedPerhapsByExit() bool {
+	notInPath := p.CommandMissing && strings.Contains(p.Output, "executable file not found")
+
+	return p.Ran && !p.OK && !notInPath
+}
+
+func (p Probe) awaitedIfJudged(judged bool) Probe {
+	if judged || p.mayComeFromExit() {
+		return p
+	}
+
+	return Probe{}
 }
 
 func (p Probe) showsNothing(first Probe) bool {
@@ -37,7 +57,7 @@ type Facts struct {
 
 	Started        bool
 	StartError     string
-	ReadyAt        time.Time
+	Lived          time.Duration
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -46,8 +66,13 @@ type Facts struct {
 	UIDError       string
 	Ports          []string
 	PortsError     string
+	PortsUnsure    string
+	PassingPorts   []string
 	Volumes        map[string]Tally
 	Files          map[string]engine.File
+	FilesAtReady   map[string]engine.File
+	KeptFromReady  map[string]Tally
+	FilesError     string
 	Strays         []Stray
 	Restarted      bool
 	RestartError   string
@@ -68,10 +93,20 @@ func (f Facts) keepsData() bool {
 	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }
 
+func (f Facts) answeredAtFirst() bool {
+	return f.Read.OK && (!f.Write.Ran || f.Write.OK)
+}
+
+func (f Facts) hadNothingToRead(newRead Probe) bool {
+	printedNothing := f.Read.Stdout == "" && newRead.Stdout == ""
+
+	return !f.Write.Ran && printedNothing && f.keepsData()
+}
+
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
 	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 
-	name := "momus-" + r.runID + "-" + side.side
+	name := "larxus-" + r.runID + "-" + side.side
 	first, second := name+"-1", name+"-2"
 
 	defer r.removeContainer(ctx, first)
@@ -101,41 +136,17 @@ func hasHealthcheck(config engine.ImageConfig) bool {
 }
 
 func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, facts *Facts) error {
-	id, err := r.create(ctx, name, side.image, side.volumes)
+	id, err := r.create(ctx, name, side.id, side.volumes)
 	if err != nil {
 		return err
 	}
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	start, err := r.startUntilReady(ctx, id)
-	if err != nil {
+	running, err := r.lookAtRunning(ctx, id, side, facts)
+	if err != nil || !facts.Started {
 		return err
 	}
-
-	facts.StartError = start.failure
-
-	facts.Started = facts.StartError == ""
-	if !facts.Started {
-		return nil
-	}
-
-	if err = r.runProbes(ctx, id, facts); err == nil {
-		err = r.readPorts(ctx, id, side, facts)
-	}
-
-	running, err := r.inspectAfter(ctx, id, err)
-	if err != nil {
-		return err
-	}
-
-	if !running.State.Running {
-		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
-
-		return nil
-	}
-
-	facts.ReadyAt = running.State.StartedAt.Add(start.took)
 
 	r.logf("%s: stopping, then checking where data went", side.side)
 
@@ -146,13 +157,51 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 	return r.findWrittenData(ctx, id, running.Mounts, facts)
 }
 
+func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, facts *Facts) (engine.Container, error) {
+	start, err := r.startUntilReady(ctx, id, side.image)
+	if err != nil {
+		return engine.Container{}, err
+	}
+
+	facts.StartError = start.failure
+
+	facts.Started = facts.StartError == ""
+	if !facts.Started {
+		facts.Lived, err = r.lifetime(ctx, id)
+
+		return engine.Container{}, err
+	}
+
+	if err = r.listFilesAtReady(ctx, id, facts); err != nil {
+		return engine.Container{}, err
+	}
+
+	if err = r.runProbes(ctx, id, facts); err == nil {
+		err = r.readPorts(ctx, id, side, facts)
+	}
+
+	facts.Lived = time.Since(start.at)
+
+	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
+	if err != nil {
+		return running, err
+	}
+
+	if !running.State.Running {
+		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+		facts.Lived = running.State.Lifetime()
+	}
+
+	return running, nil
+}
+
 func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, facts *Facts) error {
-	id, err := r.create(ctx, name, side.image, side.volumes)
+	id, err := r.create(ctx, name, side.id, side.volumes)
 	if err != nil {
 		return err
 	}
 
-	start, err := r.startUntilReady(ctx, id)
+	start, err := r.startUntilReady(ctx, id, side.image)
 	if err != nil {
 		return err
 	}
@@ -169,7 +218,7 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		facts.WriteAgain, err = r.probe(ctx, id, r.options.Write)
 	}
 
-	running, err := r.inspectAfter(ctx, id, err)
+	running, err := r.inspectAfter(ctx, id, err, facts.ReadAgain, facts.WriteAgain.awaitedIfJudged(false))
 	if err != nil {
 		return err
 	}
@@ -181,8 +230,15 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 	return r.docker.Stop(ctx, id, r.options.StopGrace)
 }
 
-func (r *runner) inspectAfter(ctx context.Context, id string, probeErr error) (engine.Container, error) {
-	container, err := r.docker.Inspect(ctx, id)
+func (r *runner) inspectAfter(
+	ctx context.Context, id string, probeErr error, probes ...Probe,
+) (engine.Container, error) {
+	look := r.docker.Inspect
+	if probeErr != nil || slices.ContainsFunc(probes, Probe.failedPerhapsByExit) {
+		look = r.inspectUntilExit
+	}
+
+	container, err := look(ctx, id)
 	if probeErr != nil && (err != nil || container.State.Running) {
 		return container, probeErr
 	}
@@ -190,20 +246,38 @@ func (r *runner) inspectAfter(ctx context.Context, id string, probeErr error) (e
 	return container, err
 }
 
-func (r *runner) exitedAfterReady(ctx context.Context, container engine.Container) string {
-	return fmt.Sprintf("became ready, then exited with code %d%s",
-		container.State.ExitCode, r.logTail(ctx, container.ID))
+func (r *runner) inspectUntilExit(ctx context.Context, id string) (engine.Container, error) {
+	started := time.Now()
+
+	for {
+		container, err := r.docker.Inspect(ctx, id)
+		if err != nil || !container.State.Running || time.Since(started) > exitNoticeTime {
+			return container, err
+		}
+
+		if err = pause(ctx, readyPollInterval); err != nil {
+			return container, err
+		}
+	}
 }
 
-func (r *runner) create(ctx context.Context, name, image string, volumes map[string]string) (string, error) {
+func (r *runner) exited(ctx context.Context, id string, state engine.ContainerState) string {
+	return fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))
+}
+
+func (r *runner) exitedAfterReady(ctx context.Context, container engine.Container) string {
+	return "became ready, then " + r.exited(ctx, container.ID, container.State)
+}
+
+func (r *runner) create(ctx context.Context, name, imageID string, volumes map[string]string) (string, error) {
 	network := "none"
 	if r.options.AllowNetwork {
 		network = "bridge"
 	}
 
 	spec := engine.Spec{
-		Name: name, Image: image, User: r.options.User, Network: network,
-		Env: r.options.Env, Command: r.options.Command,
+		Name: name, Image: imageID, User: r.options.User, Network: network,
+		Hostname: r.options.Hostname, Env: r.options.Env, Command: r.options.Command,
 		ReadOnly: r.options.ReadOnly, CapDrop: r.options.CapDrop, Memory: r.options.Memory,
 	}
 	for _, path := range r.options.Volumes {
@@ -220,10 +294,10 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 
 type startup struct {
 	failure string
-	took    time.Duration
+	at      time.Time
 }
 
-func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error) {
+func (r *runner) startUntilReady(ctx context.Context, id, image string) (startup, error) {
 	if err := r.docker.Start(ctx, id); err != nil {
 		if ctx.Err() != nil {
 			return startup{}, ctx.Err()
@@ -233,16 +307,16 @@ func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error
 	}
 
 	started := time.Now()
-	failure, err := r.waitUntilReady(ctx, id)
+	failure, err := r.waitUntilReady(ctx, id, image)
 
-	return startup{failure, time.Since(started)}, err
+	return startup{failure, started}, err
 }
 
-func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) {
+func (r *runner) waitUntilReady(ctx context.Context, id, image string) (string, error) {
 	started, passes := time.Now(), 0
 
 	for {
-		answer, err := r.askReadiness(ctx, id, started)
+		answer, err := r.askReadiness(ctx, id, image, started)
 		if err != nil || answer.failure != "" {
 			return answer.failure, err
 		}
@@ -258,13 +332,21 @@ func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) 
 		}
 
 		if time.Since(started) > r.options.Timeout {
-			return fmt.Sprintf("not ready after %s (%s)%s", r.options.Timeout, answer.detail, r.logTail(ctx, id)), nil
+			return r.notReady(ctx, id, answer.detail), nil
 		}
 
 		if err = pause(ctx, readyPollInterval); err != nil {
 			return "", err
 		}
 	}
+}
+
+func (r *runner) notReady(ctx context.Context, id, detail string) string {
+	if detail != "" {
+		detail = " (" + detail + ")"
+	}
+
+	return fmt.Sprintf("not ready after %s%s%s", r.options.Timeout, detail, r.logTail(ctx, id))
 }
 
 func pause(ctx context.Context, duration time.Duration) error {
@@ -282,7 +364,7 @@ type readiness struct {
 	failure string
 }
 
-func (r *runner) askReadiness(ctx context.Context, id string, started time.Time) (readiness, error) {
+func (r *runner) askReadiness(ctx context.Context, id, image string, started time.Time) (readiness, error) {
 	container, err := r.docker.Inspect(ctx, id)
 	if err != nil {
 		return readiness{}, err
@@ -292,9 +374,9 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 
 	switch {
 	case !state.Running:
-		return readiness{failure: fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))}, nil
+		return readiness{failure: r.exited(ctx, id, state)}, nil
 	case len(r.options.Ready) > 0:
-		return r.askReadyCommand(ctx, id, container.Config.Image)
+		return r.askReadyCommand(ctx, id, image)
 	case state.Health != nil:
 		return readiness{
 			ready:  state.Health.Status == "healthy",
@@ -306,19 +388,34 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 }
 
 func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readiness, error) {
-	result, err := r.docker.Exec(ctx, id, r.options.Ready)
+	probe, err := r.probe(ctx, id, r.options.Ready)
 
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return readiness{}, ctx.Err()
 	case err != nil:
 		return readiness{detail: firstLine(err.Error())}, nil
-	case result.CommandMissing:
-		return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
-			image, firstLine(result.Output))
+	case probe.CommandMissing:
+		return r.explainMissing(ctx, id, image, probe)
 	default:
-		return readiness{ready: result.Code == 0, detail: firstLine(result.Output)}, nil
+		return readiness{ready: probe.OK, detail: firstLine(probe.Output)}, nil
 	}
+}
+
+func (r *runner) explainMissing(ctx context.Context, id, image string, probe Probe) (readiness, error) {
+	if probe.mayComeFromExit() {
+		container, err := r.inspectUntilExit(ctx, id)
+		if err != nil {
+			return readiness{}, err
+		}
+
+		if !container.State.Running {
+			return readiness{failure: r.exited(ctx, id, container.State)}, nil
+		}
+	}
+
+	return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
+		image, firstLine(probe.Output))
 }
 
 func (r *runner) logTail(ctx context.Context, id string) string {
@@ -403,6 +500,6 @@ func (r *runner) removeContainer(ctx context.Context, name string) {
 	defer cancel()
 
 	if err := r.docker.RemoveWithAnonymousVolumes(ctx, name); err != nil && !engine.IsNotFound(err) {
-		r.logf("could not remove container %s: %v (run: momus clean)", name, err)
+		r.logf("could not remove container %s: %v (run: larxus clean)", name, err)
 	}
 }
