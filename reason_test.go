@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,6 +21,25 @@ const (
 	printedSecret = "hunter2-hunter2"
 	everyRun      = "warning: the password is on the command line"
 )
+
+type lockedBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(data []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	return b.buffer.Write(data)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	return b.buffer.String()
+}
 
 func refusingDocker(res http.ResponseWriter, req *http.Request) {
 	var body struct {
@@ -90,7 +110,10 @@ func TestRunMasksTheLineThatSaysWhy(t *testing.T) {
 	const want = "works on the old image, fails on the new one: cannot log in with ***"
 
 	for _, flags := range [][]string{nil, {"-json"}} {
-		var stdout, stderr bytes.Buffer
+		var (
+			stdout bytes.Buffer
+			stderr lockedBuffer
+		)
 
 		args := slices.Concat([]string{
 			"-settle", "0s", "-e", "DB_PASSWORD=" + printedSecret, "-ready", "ping", "-health", "check",
