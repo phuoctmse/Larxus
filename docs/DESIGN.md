@@ -735,12 +735,18 @@ code cannot show.
     `key` or `cert` in it, and none of `pass`, `pwd`, `secret`, `token` and `salt`, the
     folders at the start of a value that starts with `/` stay readable, as long as their
     names have only lower-case letters. What follows them is limited like any other
-    secret. If the same value also has a stricter name, that one counts.
+    secret. When that limit hides what follows, as it does for a match of more than eight
+    characters, the folders are hidden too: with `KEYSTORE=/var/lib/app/keystore.jks`,
+    `/var/lib/app/keystore.` becomes `***`, and with
+    `TLS_KEY=/etc/letsencrypt/live/example.org/privkey.pem`,
+    `/etc/letsencrypt/live/example.org/other.pem` becomes `***other.pem`. If the same
+    value also has a stricter name, that one counts.
   - A value with a password in it whose name also says that it is a secret has both,
     unless it is a URL.
 - A start of more than eight characters is hidden wherever it stands, also in text that
-  has nothing to do with the secret. When a password starts with an ordinary word of more than eight letters, a
-  reader can guess that: with `POSTGRES_PASSWORD=postgresql-fake-77`,
+  has nothing to do with the secret. When a password starts with an ordinary word of
+  more than eight letters, a reader can guess that: with
+  `POSTGRES_PASSWORD=postgresql-fake-77`,
   `/var/run/postgresql/.s.PGSQL.5432` becomes `/var/run/***/.s.PGSQL.5432`.
 - An `@` in the value can make it unclear whether a host or more of the password
   follows. A reading that may have a host in it is hidden only whole, not its start.
