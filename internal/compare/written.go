@@ -42,10 +42,64 @@ func (r *runner) listFilesAtReady(ctx context.Context, id string, facts *Facts) 
 		return err
 	}
 
+	begin := time.Now()
+
+	freezeErr := r.freeze(ctx, id)
+	if freezeErr != nil {
+		r.logf("could not pause a container, so its files are listed while it runs: %v", freezeErr)
+	}
+
+	err = r.takeListing(ctx, id, container.Mounts, facts)
+	thawErr := r.thaw(ctx, id)
+
+	if freezeErr == nil {
+		facts.Frozen = time.Since(begin)
+	}
+
+	if err = errors.Join(err, thawErr); err != nil || facts.FilesError != "" {
+		return err
+	}
+
+	return pause(ctx, pauseAfterListing)
+}
+
+func (r *runner) freeze(ctx context.Context, id string) error {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+
+	return r.docker.Pause(ctx, id)
+}
+
+func (r *runner) thaw(ctx context.Context, id string) error {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+
+	err := r.docker.Unpause(ctx, id)
+	if err == nil {
+		return nil
+	}
+
+	for begin := time.Now(); time.Since(begin) < exitNoticeTime; {
+		container, inspectErr := r.docker.Inspect(ctx, id)
+		if inspectErr == nil && !container.State.Paused {
+			return nil
+		}
+
+		if pause(ctx, readyPollInterval) != nil {
+			break
+		}
+	}
+
+	return fmt.Errorf("could not unpause a container: %w", err)
+}
+
+func (r *runner) takeListing(ctx context.Context, id string, mounts []engine.ContainerMount, facts *Facts) error {
+	var err error
+
 	for range listingAttempts {
-		facts.FilesAtReady, err = r.volumeFiles(ctx, id, container.Mounts)
+		facts.FilesAtReady, err = r.volumeFiles(ctx, id, mounts)
 		if err == nil {
-			return pause(ctx, pauseAfterListing)
+			return nil
 		}
 
 		if !errors.Is(err, io.ErrUnexpectedEOF) {

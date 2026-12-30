@@ -296,7 +296,7 @@ func TestExtraRunSeesAnyLateExit(t *testing.T) {
 
 	run := &runner{docker: client, options: Options{Read: []string{"get"}, Timeout: time.Minute}}
 
-	failure, err := run.runFor(t.Context(), subject{image: "old", id: "old"}, 0)
+	failure, err := run.runFor(t.Context(), subject{image: "old", id: "old"}, 0, 0)
 	if want := "became ready, then " + exitedAsked; err != nil || failure != want {
 		t.Errorf("failure = %q, %v, want %q", failure, err, want)
 	}

@@ -29,6 +29,13 @@ const (
 	largeFile       = 3 << 20
 	pollInterval    = 10 * time.Millisecond
 
+	bulkFile        = 192 << 20
+	bulkShrunk      = 1 << 20
+	shrunkTime      = time.Millisecond
+	grownTime       = 15 * time.Millisecond
+	lateWriteDelay  = time.Second
+	passesUntilDone = 2
+
 	firstChangingPort = 6000
 	changingPorts     = 26000
 )
@@ -244,6 +251,10 @@ func prepare(folder string) error {
 		return prepareOnce(folder)
 	}
 
+	if os.Getenv("BULK") != "" {
+		return prepareBulk(folder)
+	}
+
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
 			return err
@@ -294,6 +305,60 @@ func markStarted(folder string) error {
 	}
 
 	return nil
+}
+
+func prepareBulk(folder string) error {
+	for name, size := range map[string]int64{"big": bulkFile, "churn": bulkFile, "zz": 0} {
+		file := filepath.Join(folder, name)
+		if _, err := os.Stat(file); err == nil {
+			continue
+		}
+
+		if err := os.WriteFile(file, nil, readableByAll); err != nil {
+			return err
+		}
+
+		if err := os.Truncate(file, size); err != nil {
+			return err
+		}
+	}
+
+	if os.Getenv("CHURN") != "" {
+		go churn(filepath.Join(folder, "churn"))
+	}
+
+	return nil
+}
+
+func churn(file string) {
+	for {
+		if os.Truncate(file, bulkShrunk) != nil {
+			return
+		}
+
+		time.Sleep(shrunkTime)
+
+		if os.Truncate(file, bulkFile) != nil {
+			return
+		}
+
+		time.Sleep(grownTime)
+	}
+}
+
+func writeAfterReady(listener net.Listener, file string) {
+	for range passesUntilDone {
+		connection, err := listener.Accept()
+		if err != nil || connection.Close() != nil {
+			return
+		}
+	}
+
+	time.Sleep(lateWriteDelay)
+
+	if err := os.WriteFile(file, []byte("late"), readableByAll); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 }
 
 func setUpSlowly() error {
@@ -414,6 +479,10 @@ func serve(ctx context.Context, folder string) error {
 
 	if err := listenUDP(ctx); err != nil {
 		return err
+	}
+
+	if os.Getenv("LATE") != "" {
+		go writeAfterReady(listener, filepath.Join(folder, "zz"))
 	}
 
 	if os.Getenv("FRAGILE") != "" {

@@ -289,6 +289,7 @@ code cannot show.
   just before its exit and the new one just after. So when the new image exited and
   the old one was not seen running for 2 seconds longer than that, larxus runs the old
   one once more, for that long. If it exits too, the run stops with a `BaselineError`.
+  That run is paused as the new image was, see Writing to old data.
 - That run gets anonymous volumes, so the data that the old image wrote stays as it
   is. What its commands print is not compared.
 - The accepted limits of that: an image whose time to live differs by more than 2
@@ -500,19 +501,68 @@ code cannot show.
   after a complete list before it runs the commands. What they write then has a later
   second than everything in the list. The tenth is for Linux, which takes file times
   from a clock that can be some milliseconds late.
-- The accepted limits of that: what the image writes on its own can be missed until
-  the commands start. That is a write with the same size in the second of the write
-  before it, or one to a file that was not listed yet.
+- larxus pauses the container while it lists, and unpauses it before the wait and
+  the commands. Otherwise a write during a long list counted as made before ready,
+  and a file that kept shrinking broke off Docker's archive, so write access was not
+  judged. Both hid a real break.
+- The wait after the list is not paused. With little data the image so gets about the
+  same running time as before to open its ports. With much data it gets less, because
+  a long list also gave it time, and paused it no longer does. With 600 MB, a port that
+  opened about 3 seconds after ready and a `-ready` that did not look at it, `ports` was
+  ok without the pause and is a break with it. With 1 MB it is a break either way. A
+  `-ready` that checks the port avoids that.
+- Both images are paused, so that both run about equally long.
+- An image may take the pause for a hang and exit. The image with more data is paused
+  longer, so this could happen to the new one alone. So before larxus blames a new
+  image that exited, it also pauses the extra run of the old one, for as long as the
+  new one was, and then gives it at least 2 seconds to exit. When the new image exited
+  during the pause, only the time until then counts. When the extra run cannot be
+  paused, the run stops with Docker's error, because nothing is proven.
+- The report names a pause of a second or more before an exit. The user cannot know of
+  it otherwise.
+- Time paused is not counted as time lived, so the old image is not taken to have
+  outlasted a new one that exited, only because listing its files took long. The
+  lifetime of an image that exits comes from Docker and keeps the pause, so the extra
+  run of the old one takes that much longer. When the old image exits by itself in that
+  extra time, a real break of the new one ends as a `BaselineError`.
+- A HEALTHCHECK does not run while the container is paused. Docker then calls the
+  container unhealthy until the next check after it (tried with Docker 29.9.3).
+  larxus asks for the health only before the pause.
+- The pause does not touch `-timeout`, which ends before it, or `-stop-timeout`: the
+  container is unpaused before it is stopped.
+- An interrupted run unpauses the containers and then removes them, with a time limit
+  of 30 seconds for each step. While Docker still reads the archive of very much data,
+  it accepts neither. With 2 GB such a run ended after 60 seconds, and after 30 without
+  the pause. With 12 GB both limits ran out, and two paused containers and two volumes
+  were left. Without the pause some are left too, seen with 6 GB. `larxus clean`
+  removes them.
+- When Docker cannot pause, as rootless Docker on cgroup v1, or the container just
+  exited, larxus lists the files while it runs and says so in its progress lines.
+  When a container stays paused after the unpause failed, the run stops with an
+  error, because no command could run in it. larxus looks for 2 seconds before that:
+  when the image was killed during the list, Docker notices it only after the list and
+  first says that the container is still paused.
+- The accepted limits of that: a write with the same size in the second of the write
+  before it can be missed until the commands start. An old image that exits because of
+  the pause ends the run with a `BaselineError`, so nothing is compared. An image that
+  watches its own processes with a time limit may restart them after the pause instead
+  of exiting, and larxus does not notice that. A kill of larxus during a list leaves a
+  container paused; `larxus clean` removes it.
+- Without a pause, a write during a long list counts as made before ready.
 - larxus lists and waits for the old image too. Otherwise the new image would have to
   live longer before larxus asks whether it still runs, and a port that opens late
   could look different. That list is only used when the `-write` command is not in the
   new image, see Readiness.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
-  Desktop when only the new image was listed. An image that exits by itself within
-  that time does not pass, old or new.
-- The image still runs while larxus lists its files. When a file shrinks meanwhile,
-  Docker's archive breaks off. larxus tries three times. After that it does not know
-  what was written, and `old data` is skipped unless it has a break or a note to show.
+  Desktop when only the new image was listed. An image that exits at a fixed time
+  within that list does not pass, old or new. One that has to run some more seconds
+  first, for example to retry five times, now gets only the time after the list. With
+  much data `start` can miss such an exit, which it found without the pause. With
+  little data it is missed either way.
+- Without a pause, the image still runs while larxus lists its files. When a file
+  shrinks meanwhile, Docker's archive breaks off. larxus tries three times. After that
+  it does not know what was written, and `old data` is skipped unless it has a break or
+  a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -757,6 +807,11 @@ code cannot show.
 - `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
   file that all may change. They wait for the start of a second first, so that this
   write and ready fall into the same second in nearly every run.
+- `bulky`, `late` and `churning` keep large sparse files, which use no disk and make
+  the list long. `late` writes a file one second after its second ready check. That
+  leaves a slow machine time to pause it first, and is less than the wait after the
+  list, so the write comes before the stop. `churning` keeps shrinking a file. Without
+  the pause both are missed; how surely depends on how fast Docker streams the list.
 - `quiet` and `bare` write no file of their own when they start. `bare` also has no
   shell, so a `-write` command that runs a shell is missing there. Every other image
   with a volume writes there at the start, which keeps the break.

@@ -190,12 +190,21 @@ func (c *Client) RemoveWithAnonymousVolumes(ctx context.Context, id string) erro
 	return c.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil)
 }
 
+func (c *Client) Pause(ctx context.Context, id string) error {
+	return c.call(ctx, http.MethodPost, "/containers/"+id+"/pause", nil, nil, nil)
+}
+
+func (c *Client) Unpause(ctx context.Context, id string) error {
+	return c.call(ctx, http.MethodPost, "/containers/"+id+"/unpause", nil, nil, nil)
+}
+
 type Health struct {
 	Status string `json:"Status"`
 }
 
 type ContainerState struct {
 	Running    bool      `json:"Running"`
+	Paused     bool      `json:"Paused"`
 	ExitCode   int       `json:"ExitCode"`
 	Error      string    `json:"Error"`
 	Health     *Health   `json:"Health"`

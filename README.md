@@ -420,6 +420,14 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
+- After an image is ready, larxus pauses its container while it lists the files on
+  its volumes, which takes long with much data. An image that takes such a stop for
+  a hang may exit. When the old image does so too, the run stops with exit code `2`.
+  A port that opens some seconds after ready can be missed; a `-ready` that checks the
+  port avoids that. So can an exit that comes only after the image has run some more
+  seconds. When Docker cannot pause, as rootless Docker on cgroup v1, the
+  image keeps running: a write during the list then counts as made before it was
+  ready, and `old data` can miss that the new image cannot write there.
 - `ports` leaves out ports from 32768 up. It does not tell IPv4 from IPv6.
 - When an image opens a UDP port on only some starts, `ports` may leave that port out,
   and names it then. It can also give a false break, even for an image against itself,
@@ -459,13 +467,14 @@ Docker Official Images in their newest releases of December 2026, on Docker Desk
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
   Alpine and 17, PostgreSQL 17 to 18, Redis 7 to 7 and Valkey 8, and nginx to
   nginx-unprivileged.
-- Forty-six small images built `FROM scratch`: fourteen broken in one way each,
+- Fifty small images built `FROM scratch`: fourteen broken in one way each,
   three that break only under a limit, two for `-command`, two that only warn,
   one that only changes the order of lines, one without a `VOLUME`, two with data
   that all may read, two that write a file only on an empty volume, one that stores
   its data under its host name, one that starts slowly, one whose data a kill during
   setup damages, five with UDP ports, two with
-  a large file in the volume, one that only changes the mode of a folder, one that is
+  a large file in the volume, three with large sparse files there, two of which change
+  a file while larxus lists them, one that only changes the mode of a folder, one that is
   slow to answer, one that never answers, one that deletes its data at start, one that
   looks for it in another file, two that write nothing at start, one of them
   without a shell, three that behave alike and must raise nothing
