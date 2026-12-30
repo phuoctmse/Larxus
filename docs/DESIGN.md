@@ -557,7 +557,7 @@ code cannot show.
   failing `-write` names these lines too.
 - Missing lines are named up to four, then counted, and a line is cut after 100
   characters, to keep the report readable. A line is masked before it is cut, because
-  the masker cannot find a part of a secret.
+  the masker does not find every part of a secret.
 - Two accepted limits of that. A real answer that exists only on standard error and
   changes is only a note without `-fail-on-warning`. A warning that disappears, so that
   nothing is printed, is still a break.
@@ -693,9 +693,43 @@ code cannot show.
 - Each line of a value with several lines, such as a private key, is hidden on its
   own too. Logs and output are cut to a few lines before they reach the masker,
   so the whole value may not be there. Lines under four characters stay visible.
-- Longer values are replaced first, so a value that contains another one is
-  hidden whole. Their decoded length counts. Otherwise the encoded first part of a
-  password could come before the whole password, and the rest would stay visible.
+- Every hidden value is looked for in the whole text first, and only then is
+  something replaced. Places that overlap become one `***`. So the order of the
+  variables does not matter, and a value that contains another one is hidden whole.
+- A program may cut a secret short in its message, and larxus cuts output after
+  64 KiB. So the start of a secret is hidden as well, in every spelling that a whole
+  one is found in, also when the cut is inside a `%2f`.
+- A start of more than eight characters is hidden. A shorter one is hidden only when it
+  has at least four characters and half of the secret, has both letters and digits,
+  and has no letter or digit right before or behind it.
+- **At most eight characters of a cut password, or of a cut value whose name says that
+  it is secret, stay visible.** The exceptions are in the list below. For a longer
+  secret that is not enough to guess the rest. A short password of letters only can
+  lose nearly everything: all of `passwor` stays. That is accepted, because the
+  alternative is worse. Words such as `password`, `postgres` and `database` have eight
+  letters and are in many logs, and `5432` is a port. With a password such as
+  `postgres1` or `54321x`, the report would lose those words, and each `***` in a
+  known message would tell how the password starts.
+- The start of a value is often no secret: a scheme and a host, a folder, a host name
+  or a user name. So it depends on the value which start is hidden:
+  - When a password was found in the value, the start of that password. The rest of the
+    value has only the scheme, the user, the host and the database, which must stay
+    readable.
+  - When the name says that the value is a secret, the start of the value. `dsn`,
+    `conn`, `url` and `uri` do not say that here: they name a place.
+  - For any other value, for a path that starts with `/`, and for what follows the host
+    in a URL without a password, the start only when it looks like a key: more than
+    eight letters and digits in a row, and both kinds. `/var/lib/postgresql` and
+    `en_US.UTF-8` do not. A token in the path of a URL does.
+  - A value with a password in it whose name also says that it is a secret has both,
+    unless it is a URL.
+- An `@` in the value can make it unclear whether a host or more of the password
+  follows. A reading that may have a host in it is hidden only whole, not its start.
+  Otherwise a list of hosts would hide the first host in the whole report.
+- Each hidden value is compared at each place of the text. 64 KiB of log with a private
+  key of 3,300 characters (52 lines) and a URL took about 30 ms on a laptop, also when
+  the text was full of that key. A text and a secret of 4,000 characters that repeat
+  one letter took 0.8 s.
 - larxus does not repeat a value that it refuses. A password can stand there by
   mistake, as in `-e PASSWORD:hunter2`, and the masker does not know it. So the
   message for `-e` and `-v` says which one is wrong by its position, and the one for
@@ -719,8 +753,15 @@ code cannot show.
     with `//`, or with `/` when `@/` follows it. Without `(` or `/` right after the
     `@`, as in `app:password@db/shop`, it is not found either: a mail address looks
     the same.
-  - the start of a secret where the output was cut after 64 KiB
-  - a piece of a password in an error, such as `invalid URL escape "%se"`
+  - up to eight characters from the start of a secret that was cut short
+  - more of the start of a value whose name does not look like a secret, of a path, or
+    of a URL without a password, as long as it does not look like a key: words, or
+    letters and digits in groups of up to eight as in a UUID
+  - the start of a password in a URL that has an `@` with a `/` behind it, or with a
+    separator and a `:` behind it, because a host may follow the `@`
+  - the end or the middle of a secret, such as `...cdef` or the `%se` in
+    `invalid URL escape "%se"`. Only starts are looked for: the end of a value is often
+    an ordinary word or a domain, and an image name or a host can have the same.
   - a password under four characters that stands alone
   - a password in a URL that has a separator and `scheme://` in it, because it looks
     like the next URL of a list

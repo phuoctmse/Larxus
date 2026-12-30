@@ -1,23 +1,28 @@
 package compare
 
 import (
-	"cmp"
+	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
 	masked            = "***"
 	shortestMaskedLen = 4
+	longestShownStart = 8
 	encodedByteLen    = len("%20")
 	listSeparators    = ",;|\"' \t\r\n"
+	digits            = "0123456789"
 )
 
-var sensitiveName = regexp.MustCompile(
-	`(?i)pass|secret|token|key|cred|auth|dsn|conn|url|uri|pwd|salt|cert|private`)
+var (
+	secretName   = regexp.MustCompile(`(?i)pass|secret|token|key|cred|auth|pwd|salt|cert|private`)
+	locationName = regexp.MustCompile(`(?i)dsn|conn|url|uri`)
+)
 
 var (
 	encodedByte = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
@@ -32,91 +37,227 @@ var (
 	userPassword = regexp.MustCompile(`(?s)^[^:@/]*:(?:(/?[^/].*)@[\w.+-]*\(|([^/].*)@/)`)
 )
 
+type masker map[string]hiding
+
+type hiding struct {
+	whole, start, tellingStart bool
+}
+
 func newMasker(env []string) func(string) string {
-	hidden := map[string]int{}
-	hide := func(secret string, sensitive bool) {
-		hidden[secret] = len(decoded(secret))
-		for _, line := range maskedLines(secret, sensitive) {
-			hidden[line] = len(decoded(line))
-		}
-	}
+	hidden := masker{}
 
 	for _, variable := range env {
-		name, value, ok := strings.Cut(variable, "=")
-		sensitive := sensitiveName.MatchString(name)
-
-		if !ok || value == "" || (harmless(value) && !sensitive) {
-			continue
-		}
-
-		hide(value, sensitive)
-
-		for _, password := range slices.Concat(urlPasswords(value), connectionPasswords(value)) {
-			hide(password, true)
-			hide(decoded(password), true)
-			hide(decoded(strings.ReplaceAll(password, "+", " ")), true)
+		if name, value, ok := strings.Cut(variable, "="); ok && value != "" {
+			hidden.add(name, value)
 		}
 	}
 
-	longestFirst := make([]string, 0, len(hidden))
-	for value := range hidden {
-		longestFirst = append(longestFirst, value)
+	return hidden.mask
+}
+
+func (m masker) add(name, value string) {
+	secret := secretName.MatchString(name)
+	sensitive := secret || locationName.MatchString(name)
+
+	if harmless(value) && !sensitive {
+		return
 	}
 
-	slices.SortFunc(longestFirst, func(a, b string) int {
-		return cmp.Or(hidden[b]-hidden[a], len(b)-len(a))
-	})
+	m.hide(value, sensitive)
 
-	return func(text string) string {
-		for _, value := range longestFirst {
-			text = withoutSecret(text, value)
+	passwords := slices.Concat(urlPasswords(value), connectionPasswords(value))
+	for _, password := range passwords {
+		for _, spelling := range []string{
+			password.text, decoded(password.text), decoded(strings.ReplaceAll(password.text, "+", " ")),
+		} {
+			m.hide(spelling, true)
+
+			if !password.mayHoldHost {
+				m.hideStart(spelling, true)
+			}
 		}
+	}
 
-		lines := strings.Split(text, "\n")
-		for i, line := range lines {
-			lines[i] = passwordParameter.ReplaceAllString(line, "${1}${2}${3}"+masked)
+	m.hideStartOfValue(value, secret, len(passwords) > 0)
+}
+
+func (m masker) hideStartOfValue(value string, secret, holdsPassword bool) {
+	_, address, isURL := strings.Cut(value, "://")
+
+	switch {
+	case isURL && !holdsPassword:
+		if path := strings.IndexAny(address, "/?#"); path >= 0 {
+			m.hideStart(address[path:], false)
 		}
-
-		return strings.Join(lines, "\n")
+	case !isURL && (secret || !holdsPassword):
+		m.hideStart(value, secret && value[0] != '/')
+	default:
 	}
 }
 
-func withoutSecret(text, secret string) string {
+func (m masker) hide(value string, sensitive bool) {
+	for _, part := range append(maskedLines(value, sensitive), value) {
+		how := m[part]
+		how.whole = true
+		m[part] = how
+	}
+}
+
+func (m masker) hideStart(value string, ordinaryToo bool) {
+	for _, part := range append(maskedLines(value, true), value) {
+		how := m[part]
+		how.tellingStart = true
+		how.start = how.start || ordinaryToo
+		m[part] = how
+	}
+}
+
+func (m masker) mask(text string) string {
+	ends := make([]int, len(text))
+
+	for secret, how := range m {
+		for at := range len(text) {
+			if length := how.hiddenLen(text, at, secret); length > 0 {
+				ends[at] = max(ends[at], at+length)
+			}
+		}
+	}
+
+	lines := strings.Split(withoutHidden(text, ends), "\n")
+	for i, line := range lines {
+		lines[i] = passwordParameter.ReplaceAllString(line, "${1}${2}${3}"+masked)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func withoutHidden(text string, ends []int) string {
 	var result strings.Builder
 
-	for text != "" {
-		if length := spelledLen(text, secret); length > 0 {
-			result.WriteString(masked)
+	for at := 0; at < len(text); {
+		end := ends[at]
+		if end <= at {
+			result.WriteByte(text[at])
 
-			text = text[length:]
-		} else {
-			result.WriteByte(text[0])
+			at++
 
-			text = text[1:]
+			continue
 		}
+
+		for at++; at < end; at++ {
+			end = max(end, ends[at])
+		}
+
+		result.WriteString(masked)
 	}
 
 	return result.String()
 }
 
-func spelledLen(text, secret string) int {
-	rest := text
-
-	for _, char := range []byte(secret) {
+func withoutStart(rest, secret string) (string, int) {
+	for i, char := range []byte(secret) {
 		switch {
 		case startsEncoded(rest, char):
 			rest = rest[encodedByteLen:]
 		case rest != "" && (rest[0] == char || rest[0] == '+' && char == ' '):
 			rest = rest[1:]
-		case strings.HasPrefix(text, secret):
-			return len(secret)
 		default:
-			return 0
+			return rest, i
 		}
 	}
 
-	return len(text) - len(rest)
+	return rest, len(secret)
 }
+
+func (h hiding) hiddenLen(text string, at int, secret string) int {
+	rest := text[at:]
+	after, matched := withoutStart(rest, secret)
+	length := len(rest) - len(after)
+
+	if same := sameStart(rest, secret); matched < len(secret) && (same >= length || same == len(secret)) {
+		length, matched = same, same
+	}
+
+	switch {
+	case length == 0:
+		return 0
+	case matched == len(secret) && h.whole:
+		return length
+	case matched < len(secret):
+		length += cutEncodedLen(rest[length:], secret[matched])
+	default:
+	}
+
+	if !h.hidesStart(secret[:matched], len(secret), standsAlone(text, at, at+length)) {
+		return 0
+	}
+
+	for length < len(rest) && !utf8.RuneStart(rest[length]) {
+		length--
+	}
+
+	return length
+}
+
+func sameStart(text, secret string) int {
+	same := 0
+	for same < min(len(text), len(secret)) && text[same] == secret[same] {
+		same++
+	}
+
+	return same
+}
+
+func standsAlone(text string, start, end int) bool {
+	return (start == 0 || !isLetterOrDigit(rune(text[start-1]))) &&
+		(end == len(text) || !isLetterOrDigit(rune(text[end])))
+}
+
+func cutEncodedLen(text string, char byte) int {
+	if !strings.HasPrefix(text, "%") {
+		return 0
+	}
+
+	encoded := fmt.Sprintf("%%%02X", char)
+
+	for length := encodedByteLen - 1; length > 0; length-- {
+		if len(text) >= length && strings.EqualFold(text[:length], encoded[:length]) {
+			return length
+		}
+	}
+
+	return 0
+}
+
+func (h hiding) hidesStart(start string, secretLen int, alone bool) bool {
+	switch {
+	case h.start && len(start) > longestShownStart:
+		return true
+	case h.start:
+		return alone && len(start) >= max(shortestMaskedLen, (secretLen+1)/2) && mixesLettersAndDigits(start)
+	default:
+		return h.tellingStart && len(start) > longestShownStart && hasTellingRun(start)
+	}
+}
+
+func hasTellingRun(text string) bool {
+	runs := strings.FieldsFunc(text, func(char rune) bool { return !isLetterOrDigit(char) })
+
+	return slices.ContainsFunc(runs, func(run string) bool {
+		return len(run) > longestShownStart && mixesLettersAndDigits(run)
+	})
+}
+
+func mixesLettersAndDigits(text string) bool {
+	return strings.ContainsAny(text, digits) &&
+		strings.ContainsFunc(text, func(char rune) bool { return isLetterOrDigit(char) && !isDigit(char) })
+}
+
+func isLetterOrDigit(char rune) bool {
+	return isDigit(char) || 'a' <= char && char <= 'z' || 'A' <= char && char <= 'Z'
+}
+
+func isDigit(char rune) bool { return '0' <= char && char <= '9' }
 
 func startsEncoded(text string, char byte) bool {
 	if len(text) < encodedByteLen || text[0] != '%' {
@@ -152,8 +293,13 @@ func maskedLines(value string, sensitive bool) []string {
 	return lines
 }
 
-func urlPasswords(value string) []string {
-	var passwords []string
+type password struct {
+	text        string
+	mayHoldHost bool
+}
+
+func urlPasswords(value string) []password {
+	var passwords []password
 
 	for _, start := range urlStart.FindAllStringIndex(value, -1) {
 		rest := value[start[1]:]
@@ -167,26 +313,27 @@ func urlPasswords(value string) []string {
 	return passwords
 }
 
-func passwordsBeforeAt(rest string) []string {
-	var passwords []string
+func passwordsBeforeAt(rest string) []password {
+	var passwords []password
 
-	likelyEnd, previous := passwordEnd(rest), 0
+	likelyEnd, previous, isList := passwordEnd(rest), 0, false
 
 	for at, char := range rest {
 		if char != '@' {
 			continue
 		}
 
-		_, password, _ := strings.Cut(rest[:at], ":")
-		if password != "" && (at >= likelyEnd || len(password) >= shortestMaskedLen) {
-			passwords = append(passwords, password)
+		if separator := strings.IndexAny(rest[previous:at], listSeparators); separator >= 0 {
+			_, text, _ := strings.Cut(rest[previous+separator:at], ":")
+			if len(text) >= shortestMaskedLen {
+				passwords = append(passwords, password{text: text})
+				isList = isList || previous > 0
+			}
 		}
 
-		if separator := strings.IndexAny(rest[previous:at], listSeparators); separator >= 0 {
-			_, password, _ = strings.Cut(rest[previous+separator:at], ":")
-			if len(password) >= shortestMaskedLen {
-				passwords = append(passwords, password)
-			}
+		_, text, _ := strings.Cut(rest[:at], ":")
+		if text != "" && (at >= likelyEnd || len(text) >= shortestMaskedLen) {
+			passwords = append(passwords, password{text: text, mayHoldHost: isList || at > likelyEnd})
 		}
 
 		previous = at + 1
@@ -213,21 +360,22 @@ func passwordEnd(rest string) int {
 	}
 }
 
-func connectionPasswords(value string) []string {
-	var passwords []string
+func connectionPasswords(value string) []password {
+	var passwords []password
 
 	if found := userPassword.FindStringSubmatch(value); found != nil {
-		passwords = append(passwords, found[1]+found[2])
+		passwords = append(passwords, password{text: found[1] + found[2]})
 	}
 
 	for _, found := range passwordParameter.FindAllStringSubmatch(value, -1) {
-		password := strings.TrimPrefix(found[0], found[1]+found[2]+found[3])
-		if _, err := strconv.ParseBool(password); err == nil || len(password) < shortestMaskedLen {
+		text := strings.TrimPrefix(found[0], found[1]+found[2]+found[3])
+		if _, err := strconv.ParseBool(text); err == nil || len(text) < shortestMaskedLen {
 			continue
 		}
 
-		passwords = append(passwords, password,
-			escapedChar.ReplaceAllString(password, "${1}"), doubledQuote.ReplaceAllString(password, "${1}${2}"))
+		passwords = append(passwords, password{text: text},
+			password{text: escapedChar.ReplaceAllString(text, "${1}")},
+			password{text: doubledQuote.ReplaceAllString(text, "${1}${2}")})
 	}
 
 	return passwords

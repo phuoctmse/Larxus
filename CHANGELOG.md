@@ -143,6 +143,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `app:...@/shop`. What follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=`
   in the output is hidden even when it is not from `-e`.
 - A value from `-e` is also hidden when an image prints it URL-encoded.
+- The start of a secret is hidden when a program cuts it short in its message, or when
+  larxus cuts the output after 64 KiB. Up to eight characters can stay visible. A
+  scheme, a host or a folder at the start of a value stays readable.
 - larxus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
   password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
   `-v` it is instead.

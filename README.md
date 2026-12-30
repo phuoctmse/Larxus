@@ -343,9 +343,10 @@ larxus -read-only -cap-drop ALL -memory 512m OLD NEW
   read a queue. `-allow-network` turns that off.
 - **Values given with `-e` are hidden** in what larxus prints, and so are the
   passwords inside URLs and connection strings. Short or numeric values are shown
-  unless the variable's name looks sensitive. This cannot find every secret: an
-  image may print one in another form, such as base64. Read a report before you
-  share it. The [limits](docs/DESIGN.md#masking) are listed.
+  unless the variable's name looks sensitive. When a program cuts a secret short,
+  its start is hidden too, except for up to eight characters. This cannot find every
+  secret: an image may print one in another form, such as base64, or only its end.
+  Read a report before you share it. The [limits](docs/DESIGN.md#masking) are listed.
   A secret written in `-command` is usually not hidden if an image prints it; use
   `-e`.
 - **Nothing is collected or sent.**
