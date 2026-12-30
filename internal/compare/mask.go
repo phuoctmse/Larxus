@@ -22,9 +22,14 @@ const (
 var (
 	secretName   = regexp.MustCompile(`(?i)pass|secret|token|key|cred|auth|pwd|salt|cert|private`)
 	locationName = regexp.MustCompile(`(?i)dsn|conn|url|uri`)
+	pathName     = regexp.MustCompile(`(?i)(?:file|path|dir)$`)
+	keyName      = regexp.MustCompile(`(?i)key|cert`)
+	passwordName = regexp.MustCompile(`(?i)pass|pwd|secret|token|salt`)
 )
 
 var (
+	plainFolders = regexp.MustCompile(`^/(?:[a-z]+/)+`)
+
 	encodedByte = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
 	urlStart    = regexp.MustCompile(`^//|://`)
 	nextURL     = regexp.MustCompile(`[` + listSeparators + `][a-zA-Z][a-zA-Z0-9+.-]*://`)
@@ -41,6 +46,8 @@ type masker map[string]hiding
 
 type hiding struct {
 	whole, start, tellingStart bool
+
+	folderLen int
 }
 
 func newMasker(env []string) func(string) string {
@@ -56,8 +63,7 @@ func newMasker(env []string) func(string) string {
 }
 
 func (m masker) add(name, value string) {
-	secret := secretName.MatchString(name)
-	sensitive := secret || locationName.MatchString(name)
+	sensitive := secretName.MatchString(name) || locationName.MatchString(name)
 
 	if harmless(value) && !sensitive {
 		return
@@ -73,24 +79,30 @@ func (m masker) add(name, value string) {
 			m.hide(spelling, true)
 
 			if !password.mayHoldHost {
-				m.hideStart(spelling, true)
+				m.hideStart(spelling, true, "")
 			}
 		}
 	}
 
-	m.hideStartOfValue(value, secret, len(passwords) > 0)
+	m.hideStartOfValue(name, value, len(passwords) > 0)
 }
 
-func (m masker) hideStartOfValue(value string, secret, holdsPassword bool) {
+func (m masker) hideStartOfValue(name, value string, holdsPassword bool) {
+	secret, isPath := secretName.MatchString(name), value[0] == '/' && pathName.MatchString(name)
 	_, address, isURL := strings.Cut(value, "://")
+	folder := ""
+
+	if keyName.MatchString(name) && !passwordName.MatchString(name) {
+		folder = plainFolders.FindString(value)
+	}
 
 	switch {
 	case isURL && !holdsPassword:
 		if path := strings.IndexAny(address, "/?#"); path >= 0 {
-			m.hideStart(address[path:], false)
+			m.hideStart(address[path:], false, "")
 		}
 	case !isURL && (secret || !holdsPassword):
-		m.hideStart(value, secret && value[0] != '/')
+		m.hideStart(value, secret && !isPath, folder)
 	default:
 	}
 }
@@ -103,9 +115,18 @@ func (m masker) hide(value string, sensitive bool) {
 	}
 }
 
-func (m masker) hideStart(value string, ordinaryToo bool) {
+func (m masker) hideStart(value string, ordinaryToo bool, folder string) {
 	for _, part := range append(maskedLines(value, true), value) {
+		folderLen := 0
+		if strings.HasPrefix(part, folder) {
+			folderLen = len(folder)
+		}
+
 		how := m[part]
+		if ordinaryToo && (!how.start || folderLen < how.folderLen) {
+			how.folderLen = folderLen
+		}
+
 		how.tellingStart = true
 		how.start = how.start || ordinaryToo
 		m[part] = how
@@ -113,29 +134,48 @@ func (m masker) hideStart(value string, ordinaryToo bool) {
 }
 
 func (m masker) mask(text string) string {
-	ends := make([]int, len(text))
+	whole, ends := make([]int, len(text)), make([]int, len(text))
 
 	for secret, how := range m {
 		for at := range len(text) {
-			if length := how.hiddenLen(text, at, secret); length > 0 {
+			length, isWhole := how.hiddenLen(text, at, secret)
+			if length > 0 {
 				ends[at] = max(ends[at], at+length)
+			}
+
+			if isWhole {
+				whole[at] = max(whole[at], at+length)
 			}
 		}
 	}
 
-	lines := strings.Split(withoutHidden(text, ends), "\n")
-	for i, line := range lines {
-		lines[i] = passwordParameter.ReplaceAllString(line, "${1}${2}${3}"+masked)
+	for _, printed := range []string{text, withoutHidden(text, whole, blank), withoutHidden(text, ends, blank)} {
+		hideParameters(printed, ends)
 	}
 
-	return strings.Join(lines, "\n")
+	return withoutHidden(text, ends, func(int) string { return masked })
 }
 
-func withoutHidden(text string, ends []int) string {
+func blank(length int) string { return strings.Repeat("*", length) }
+
+func hideParameters(text string, ends []int) {
+	lineStart := 0
+
+	for line := range strings.SplitSeq(text, "\n") {
+		for _, found := range passwordParameter.FindAllStringSubmatchIndex(line, -1) {
+			at := lineStart + max(found[3], found[5], found[7])
+			ends[at] = max(ends[at], lineStart+found[1])
+		}
+
+		lineStart += len(line) + 1
+	}
+}
+
+func withoutHidden(text string, ends []int, replacement func(length int) string) string {
 	var result strings.Builder
 
 	for at := 0; at < len(text); {
-		end := ends[at]
+		start, end := at, ends[at]
 		if end <= at {
 			result.WriteByte(text[at])
 
@@ -148,7 +188,7 @@ func withoutHidden(text string, ends []int) string {
 			end = max(end, ends[at])
 		}
 
-		result.WriteString(masked)
+		result.WriteString(replacement(end - start))
 	}
 
 	return result.String()
@@ -169,7 +209,7 @@ func withoutStart(rest, secret string) (string, int) {
 	return rest, len(secret)
 }
 
-func (h hiding) hiddenLen(text string, at int, secret string) int {
+func (h hiding) hiddenLen(text string, at int, secret string) (int, bool) {
 	rest := text[at:]
 	after, matched := withoutStart(rest, secret)
 	length := len(rest) - len(after)
@@ -180,23 +220,23 @@ func (h hiding) hiddenLen(text string, at int, secret string) int {
 
 	switch {
 	case length == 0:
-		return 0
+		return 0, false
 	case matched == len(secret) && h.whole:
-		return length
+		return length, true
 	case matched < len(secret):
 		length += cutEncodedLen(rest[length:], secret[matched])
 	default:
 	}
 
 	if !h.hidesStart(secret[:matched], len(secret), standsAlone(text, at, at+length)) {
-		return 0
+		return 0, false
 	}
 
 	for length < len(rest) && !utf8.RuneStart(rest[length]) {
 		length--
 	}
 
-	return length
+	return length, false
 }
 
 func sameStart(text, secret string) int {
@@ -230,6 +270,8 @@ func cutEncodedLen(text string, char byte) int {
 }
 
 func (h hiding) hidesStart(start string, secretLen int, alone bool) bool {
+	start, secretLen = start[min(h.folderLen, len(start)):], secretLen-h.folderLen
+
 	switch {
 	case h.start && len(start) > longestShownStart:
 		return true

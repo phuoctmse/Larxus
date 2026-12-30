@@ -682,6 +682,12 @@ code cannot show.
   what follows such a name in the output, whatever it is. The value may be cut there,
   too short to hide everywhere, or not come from `-e`. So `use_token=true` in a log
   is hidden too, but the rest of the line stays.
+- Such a name is looked for three times: in the text as it was printed, with whole
+  secrets blanked out, and with the starts of secrets blanked out too. Everything found
+  is hidden. With `-e 'DB_SECRET=password=...'` the hidden start covers the word
+  `password=` itself, and another password behind it would stay visible. The printed text
+  alone is not enough either: a secret with a quote in it can cover the next
+  `password=`.
 - In the output a value in quotes ends at the end of its line at the latest. A quote
   that was cut off would otherwise hide the rest of the log.
 - In `app:password@tcp(db:3306)/shop` the password ends at the last `@` that has `(`
@@ -717,19 +723,32 @@ code cannot show.
     readable.
   - When the name says that the value is a secret, the start of the value. `dsn`,
     `conn`, `url` and `uri` do not say that here: they name a place.
-  - For any other value, for a path that starts with `/`, and for what follows the host
-    in a URL without a password, the start only when it looks like a key: more than
-    eight letters and digits in a row, and both kinds. `/var/lib/postgresql` and
-    `en_US.UTF-8` do not. A token in the path of a URL does.
+  - For any other value, for a path, and for what follows the host in a URL without a
+    password, the start only when it looks like a key: more than eight letters and
+    digits in a row, and both kinds. `/var/lib/postgresql` and `en_US.UTF-8` do not. A
+    token in the path of a URL does.
+  - A value whose name says that it is a secret is a path only when it starts with `/`
+    and the name ends in `file`, `path` or `dir`, as in `DB_PASSWORD_FILE`. A `/` alone
+    is not enough: one of 64 random base64 secrets starts with it. So with
+    `KEYSTORE_PASSWORD=/run/secrets/db`, `/run/secrets/other` becomes `***other`.
+  - `TLS_KEY`, `SSL_CERT` and `KEYSTORE` usually hold a path too. So when the name has
+    `key` or `cert` in it, and none of `pass`, `pwd`, `secret`, `token` and `salt`, the
+    folders at the start of a value that starts with `/` stay readable, as long as their
+    names have only lower-case letters. What follows them is limited like any other
+    secret. If the same value also has a stricter name, that one counts.
   - A value with a password in it whose name also says that it is a secret has both,
     unless it is a URL.
+- A start of more than eight characters is hidden wherever it stands, also in text that
+  has nothing to do with the secret. When a password starts with an ordinary word of more than eight letters, a
+  reader can guess that: with `POSTGRES_PASSWORD=postgresql-fake-77`,
+  `/var/run/postgresql/.s.PGSQL.5432` becomes `/var/run/***/.s.PGSQL.5432`.
 - An `@` in the value can make it unclear whether a host or more of the password
   follows. A reading that may have a host in it is hidden only whole, not its start.
   Otherwise a list of hosts would hide the first host in the whole report.
 - Each hidden value is compared at each place of the text. 64 KiB of log with a private
   key of 3,300 characters (52 lines) and a URL took about 30 ms on a laptop, also when
   the text was full of that key. A text and a secret of 4,000 characters that repeat
-  one letter took 0.8 s.
+  one letter took 0.9 s.
 - larxus does not repeat a value that it refuses. A password can stand there by
   mistake, as in `-e PASSWORD:hunter2`, and the masker does not know it. So the
   message for `-e` and `-v` says which one is wrong by its position, and the one for
@@ -745,6 +764,8 @@ code cannot show.
     escaped or in quotes, also when it is in braces
   - a password in quotes that has a backslash right before a quote, because that may
     be an escape or the end
+  - a password in quotes, when an earlier one on the same line was cut before its closing
+    quote: `password="ab, password="my secret"` shows `my secret`
   - a password behind `=` and a space, as in `password= secret`, because the next
     name in `password= dbname=shop` must stay readable. With a space on both sides
     of the `=` it is hidden.
@@ -754,9 +775,18 @@ code cannot show.
     `@`, as in `app:password@db/shop`, it is not found either: a mail address looks
     the same.
   - up to eight characters from the start of a secret that was cut short
-  - more of the start of a value whose name does not look like a secret, of a path, or
-    of a URL without a password, as long as it does not look like a key: words, or
-    letters and digits in groups of up to eight as in a UUID
+  - more of the start of a value whose name does not look like a secret, or of a path
+    under a name that ends in `file`, `path` or `dir`, as long as it does not look like
+    a key: words, or letters and digits in groups of up to eight as in a UUID
+  - a key made of lower-case words between slashes, such as `/correct/horse/battery`,
+    under a name with `key` or `cert`, such as `API_KEY`: the folders and up to eight
+    characters behind them. Not when the name also has `pass`, `pwd`, `secret`, `token`
+    or `salt`. Of 3,000 random base64 keys that start with `/`, 31 showed more than
+    eight characters, and at most 16.
+  - the start of a secret that has `://` in it, because it looks like a URL without a
+    password. When `DB_PASSWORD=abFake99://cdFakeSecret99Words` is cut to
+    `abFake99://cdFakeSecret99Wo`, all of that stays. Only what follows a `/`, `?` or
+    `#` behind the `://` is hidden, and only when it looks like a key.
   - the start of a password in a URL that has an `@` with a `/` behind it, or with a
     separator and a `:` behind it, because a host may follow the `@`
   - the end or the middle of a secret, such as `...cdef` or the `%se` in

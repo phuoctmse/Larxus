@@ -92,6 +92,80 @@ func TestHidesACutShortSecret(t *testing.T) {
 	})
 }
 
+func TestHidesAParameterBehindACutSecret(t *testing.T) {
+	t.Parallel()
+
+	expectStarts(t, []startCase{
+		{"at the start", []string{"DB_CREDENTIALS=password=Old9FakePass"}, "password=Other7FakePass", "***"},
+		{
+			"in the middle",
+			[]string{"DB_SECRET=user=app password=Old9FakePass host=db"},
+			"user=app password=Other7FakePass host=db", "*** host=db",
+		},
+		{"escaped quote", []string{`DB_CREDENTIALS=password=Old9Fake"Pass77`}, `password=Old9Fake\"Pass77`, "***"},
+		{
+			"next line",
+			[]string{"DB_CREDENTIALS=password=Old9FakePass"},
+			"é ready\npassword='Other7 Fake\nready", "é ready\n***'***\nready",
+		},
+		{"whole, then more", []string{"DB_CREDENTIALS=password=Old9Fake"}, "password=Old9FakeOther7 on", "*** on"},
+		{
+			"secret with a quote",
+			[]string{`API_KEY=password="Old9Fake'`},
+			`password="Old9Fake'; password="Other7 Fake" on`, `***" on`,
+		},
+	})
+}
+
+func TestHidesACutSecretThatStartsWithASlash(t *testing.T) {
+	t.Parallel()
+
+	const secret = "/abcDefGhiJklMnoPqr7stuvw"
+
+	expectStarts(t, []startCase{
+		{
+			"password",
+			[]string{"DB_PASSWORD=" + secret},
+			secret[:8] + " " + secret[:9] + " " + secret[:19], "/abcDefG *** ***",
+		},
+		{"file", []string{"DB_PASSWORD_FILE=/run/secrets/db"}, "/run/secrets/other", "/run/secrets/other"},
+		{"path", []string{"tls_key_path=/etc/ssl/private/db"}, "/etc/ssl/private/other", "/etc/ssl/private/other"},
+		{"folder", []string{"SSL_CERT_DIR=/etc/ssl/certs/db"}, "/etc/ssl/certs/other", "/etc/ssl/certs/other"},
+		{"no path", []string{"DB_PASSWORD_FILE=" + secret[1:]}, secret[1:19], "***"},
+		{"inside a word", []string{"REDIRECT_SECRET=" + secret}, secret[:19], "***"},
+		{"words", []string{"DB_PASSWORD=/correct/horse/battery"}, "/correct /correct/horse/", "/correct ***"},
+		{"store password", []string{"KEYSTORE_PASSWORD=/run/secrets/db"}, "/run/secrets/other", "***other"},
+		{"key", []string{"API_KEY=" + secret}, secret[:8] + " " + secret[:9], "/abcDefG ***"},
+	})
+}
+
+func TestShowsTheFolderOfAKey(t *testing.T) {
+	t.Parallel()
+
+	expectStarts(t, []startCase{
+		{"key", []string{"TLS_KEY=/run/secrets/tls-key"}, "/run/secrets/other", "/run/secrets/other"},
+		{"whole", []string{"TLS_KEY=/run/secrets/tls-key"}, "/run/secrets/tls-key", "***"},
+		{"cert", []string{"SSL_CERT=/etc/ssl/certs/server.pem"}, "/etc/ssl/certs/ca.pem", "/etc/ssl/certs/ca.pem"},
+		{"store", []string{"KEYSTORE=/var/lib/app/keystore.jks"}, "to /var/lib/mysql", "to /var/lib/mysql"},
+		{
+			"cut behind it",
+			[]string{"KEYSTORE=/var/lib/app/keystore.jks"},
+			"/var/lib/app/keystore /var/lib/app/keystore.", "/var/lib/app/keystore ***",
+		},
+		{"digits", []string{"API_KEY=/abc/d3f/ghi/jkl-mno-pqr"}, "/abc/d3f/ghi/ /abc/d3f/ghi/j", "/abc/d3f/ghi/ ***"},
+		{
+			"password too",
+			[]string{"TLS_KEY=/run/secrets/tls-key", "DB_PASSWORD=/run/secrets/tls-key"},
+			"/run/secrets/other", "***other",
+		},
+		{
+			"next line",
+			[]string{"API_KEY=/run/secrets/db\n" + tokenSecret},
+			"/run/secrets/other " + tokenSecret[:9], "/run/secrets/other ***",
+		},
+	})
+}
+
 func TestHidesACutPasswordInAURL(t *testing.T) {
 	t.Parallel()
 
