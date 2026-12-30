@@ -217,12 +217,12 @@ func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
 			"the -write or -read command is not in the new image; use one that both images have")
 	case newFacts.Write.Ran && !newFacts.Write.OK:
 		return unsure(checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
-			firstLine(newFacts.Write.Output)), hint)
+			whyWriteFailed(newFacts.Write, oldFacts, newFacts)), hint)
 	case !newFacts.Read.OK:
 		return unsure(checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
-			said(newFacts.Read)), hint)
+			whyReadFailed(newFacts.Read, oldFacts, newFacts)), hint)
 	case !newFacts.keepsData():
-		return judgeChangedData(newFacts.Read, newFacts.ReadAgain, mask)
+		return judgeChangedData(oldFacts, newFacts, mask)
 	case !newFacts.Read.showsSameAs(oldFacts.Read) && newFacts.Read.showsNothing(oldFacts.Read):
 		return checkf(checkRecreate, Break,
 			"the -read command prints no data on the new image (%s), but %s on the old one",
@@ -234,7 +234,8 @@ func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
 	}
 }
 
-func judgeChangedData(read, again Probe, mask func(string) string) Check {
+func judgeChangedData(oldFacts, newFacts Facts, mask func(string) string) Check {
+	read, again := newFacts.Read, newFacts.ReadAgain
 	before, after := read.linesLike(read), again.linesLike(read)
 	missing, added := withoutEach(before, after), withoutEach(after, before)
 
@@ -256,7 +257,8 @@ func judgeChangedData(read, again Probe, mask func(string) string) Check {
 				"and other lines afterwards: %s; %s", shown(added[0]), lostLine(before, after, firstAnswer, mask))
 	default:
 		return checkf(checkRecreate, Break,
-			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(again))
+			"DATA LOST: it was readable, then gone once the container was recreated (%s)",
+			whyReadFailed(again, oldFacts, newFacts))
 	}
 }
 
@@ -309,7 +311,7 @@ func breakIfFlagged(check Check, flagged bool) Check {
 func judgeUsingOldData(
 	oldFacts, newFacts Facts, result upgrade, options Options, warning string, flagged bool,
 ) Check {
-	check := judgeReadingOldData(oldFacts, result, options, warning)
+	check := judgeReadingOldData(oldFacts, newFacts, result, options, warning)
 	unsureCheck, explained := explainByGuess(breakIfFlagged(check, flagged), oldFacts, newFacts, result, options)
 
 	if check.Status == Break && !explained || !result.ran || !oldFacts.Restarted {
@@ -327,7 +329,7 @@ func judgeUsingOldData(
 	case newFacts.WriteAgain.OK && !result.write.OK:
 		return checkf(checkOldData, Break,
 			"the -write command fails on data written by the old image, but not on the new image's own data: %s",
-			said(result.write))
+			whyWriteFailed(result.write, oldFacts, newFacts))
 	default:
 		return judgeStoppingOnOldData(check, oldFacts, newFacts, result, options)
 	}
@@ -369,12 +371,12 @@ func failuresOnOldData(check Check, newFacts Facts, result upgrade) oldDataFailu
 	return oldDataFailures{write: newFacts.WriteAgain.OK && result.write.Ran && !result.write.OK}
 }
 
-func (f oldDataFailures) reason(result upgrade) string {
+func (f oldDataFailures) reason(oldFacts, newFacts Facts, result upgrade) string {
 	if f.start {
 		return "the new image " + result.startError
 	}
 
-	return "the -write command fails: " + said(result.write)
+	return "the -write command fails: " + whyWriteFailed(result.write, oldFacts, newFacts)
 }
 
 func explainByGuess(check Check, oldFacts, newFacts Facts, result upgrade, options Options) (Check, bool) {
@@ -386,15 +388,16 @@ func explainByGuess(check Check, oldFacts, newFacts Facts, result upgrade, optio
 		return Check{}, false
 	case oldFacts.Killed && readinessHint(oldFacts, options) != "" && !oldFacts.keepsData():
 		return checkf(checkOldData, Skip, "the old image was killed when it stopped, "+
-			"and it may not have finished starting; add -ready to be sure; on its data %s", failed.reason(result)), true
+			"and it may not have finished starting; add -ready to be sure; on its data %s",
+			failed.reason(oldFacts, newFacts, result)), true
 	case failed.start || hint == "" || newFacts.answeredAtFirst():
 		return Check{}, false
 	case failed.read:
 		return checkf(checkOldData, Skip, "the -read command fails on data written by the old image: %s%s",
-			said(result.read), hint), true
+			whyReadFailed(result.read, oldFacts, newFacts), hint), true
 	default:
 		return checkf(checkOldData, Skip, "the -write command fails on data written by the old image: %s%s%s",
-			said(result.write), hint, lostOnOldData(oldFacts, result.read, options)), true
+			whyWriteFailed(result.write, oldFacts, newFacts), hint, lostOnOldData(oldFacts, result.read, options)), true
 	}
 }
 
@@ -406,7 +409,7 @@ func lostOnOldData(oldFacts Facts, read Probe, options Options) string {
 	return lostOnStderr(oldFacts.Read, read, newMasker(options.Env))
 }
 
-func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warning string) Check {
+func judgeReadingOldData(oldFacts, newFacts Facts, result upgrade, options Options, warning string) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
@@ -425,7 +428,8 @@ func judgeReadingOldData(oldFacts Facts, result upgrade, options Options, warnin
 			hostnameAdvice(options))
 	case !result.read.OK:
 		return checkf(checkOldData, Break,
-			"the new image starts but does not see data written by the old one (%s)", said(result.read))
+			"the new image starts but does not see data written by the old one (%s)%s",
+			whyReadFailed(result.read, oldFacts, newFacts), readinessHint(newFacts, options))
 	case !result.read.showsSameLinesAs(oldFacts.Read) && result.read.printsOnlyStderr(oldFacts.Read):
 		return judgeOtherStderr(oldFacts, result.read, warning, newMasker(options.Env))
 	case !result.read.showsSameLinesAs(oldFacts.Read):
@@ -501,7 +505,8 @@ func shown(line string) string {
 func judgeHealth(oldFacts, newFacts Facts, options Options) Check {
 	switch {
 	case oldFacts.Health.Ran && !newFacts.Health.OK:
-		check := checkf(checkHealth, Break, "works on the old image, fails on the new one: %s", said(newFacts.Health))
+		check := checkf(checkHealth, Break, "works on the old image, fails on the new one: %s",
+			why(newFacts.Health, oldFacts.Health))
 		if newFacts.Health.CommandMissing {
 			return check
 		}
@@ -623,6 +628,38 @@ func said(probe Probe) string {
 	}
 
 	return "no output"
+}
+
+func why(probe Probe, sameCommand ...Probe) string {
+	if probe.OK {
+		return said(probe)
+	}
+
+	printed := map[string]bool{"": true}
+
+	for _, run := range sameCommand {
+		if run.OK {
+			for _, line := range trimmedLines(run.Output) {
+				printed[line] = true
+			}
+		}
+	}
+
+	for _, line := range trimmedLines(probe.Output) {
+		if !printed[line] {
+			return line
+		}
+	}
+
+	return said(probe)
+}
+
+func whyReadFailed(read Probe, oldFacts, newFacts Facts) string {
+	return why(read, oldFacts.Read, oldFacts.ReadAgain, newFacts.Read, newFacts.ReadAgain)
+}
+
+func whyWriteFailed(write Probe, oldFacts, newFacts Facts) string {
+	return why(write, oldFacts.Write, newFacts.Write, newFacts.WriteAgain)
 }
 
 func firstLine(text string) string {

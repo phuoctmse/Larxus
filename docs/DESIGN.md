@@ -296,6 +296,24 @@ code cannot show.
   seconds between runs can still be blamed. So can one that exits just when larxus
   looks at it in a later run, after its container is recreated or on the old data.
 
+## Why a command failed
+
+- The report shows one line of the output of a failed `-write`, `-read` or `-health`
+  command. The first line is often a warning that the program prints on every run,
+  and the reason comes after it.
+- So the lines that the same command printed when it succeeded, on the old image or
+  in another run, are left out, and the first line that is left is shown. No word such
+  as "error" is looked for, because each program words its errors in its own way.
+- When nothing is left, the first line is shown.
+- The last line is not used: `psql` and `redis-cli` can print the reason first and a
+  hint or a second message after it.
+- The accepted limits of that: a warning that is new, or that differs in every run,
+  such as one with a time or an ID in it, is still shown instead of the reason. A
+  reason that the command also printed when it succeeded is left out.
+- A `-read` that fails on the old data of a new image that was ready by a guess, and
+  that answered in its first run, stays a break. The report says that it may not have
+  finished starting, because converting old data can take longer than a first start.
+
 ## Logs
 
 - The report shows the last 25 lines of a container that exits. Some images print
