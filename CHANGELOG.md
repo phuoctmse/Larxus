@@ -45,6 +45,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An interrupted run no longer says that the temporary containers and volumes were
+  removed when one of them could not be removed. It says that some may be left and to
+  run `larxus clean`.
 - An image that exits while `-write`, `-read` or `-health` runs in it is reported as an
   exit, with its log, also when Docker reports the exit late. It could count as a
   command that failed, or stop the run with Docker's error. A run with a command that
