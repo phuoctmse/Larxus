@@ -167,11 +167,9 @@ func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
 		return checkf(checkRecreate, Skip, "no volumes; name one with -v")
 	}
 
-	if !oldFacts.Restarted || !oldFacts.keepsData() {
-		check, failed := judgeFailedAtFirst(oldFacts, newFacts, options)
-		onlyNewStopped := oldFacts.Restarted && !newFacts.Restarted
-
-		if failed && (check.Status == Break || !onlyNewStopped) {
+	onlyNewStopped := oldFacts.Restarted && !newFacts.Restarted
+	if !onlyNewStopped && (!oldFacts.Restarted || !oldFacts.keepsData()) {
+		if check, failed := judgeFailedAtFirst(oldFacts, newFacts, options); failed {
 			return check
 		}
 	}

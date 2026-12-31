@@ -69,11 +69,10 @@ func TestJudgeRecreateNamesACommandThatFailsAtFirst(t *testing.T) {
 			seen.newFacts.ReadAgain = failed("refused")
 		}), skipped(noKeptWrite)),
 		named("write, neither restarts", all(oldDoesNotRestart, doesNotRestart, writeFailedAtFirst), writeRefused),
-		{
-			"write, data not kept and the new image does not restart",
-			all(oldForgets, doesNotRestart, writeFailedAtFirst),
-			broke(writeRefused), broke(writeRefused), broke(noRestart), broke(noRestart),
-		},
+		sameFor("write, data not kept and the new image does not restart",
+			all(oldForgets, doesNotRestart, writeFailedAtFirst), broke(noRestart)),
+		sameFor("read, data not kept and the new image does not restart",
+			all(oldForgets, doesNotRestart, readFailedAtFirst), broke(noRestart)),
 		sameFor("write, the old image keeps its data and the new one does not restart",
 			all(doesNotRestart, writeFailedAtFirst), broke(noRestart)),
 	})
