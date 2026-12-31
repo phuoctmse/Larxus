@@ -45,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `recreate` is a break when `-write` or `-read` works on the old image and fails on
+  the new one in their first runs, also when the old image does not restart or does
+  not keep its data. It was not checked, and the failed command was not named. After a
+  guess of the new image's readiness it stays not checked and names the command.
 - An image that exits while `-write`, `-read` or `-health` runs in it is reported as an
   exit, with its log, also when Docker reports the exit late. It could count as a
   command that failed, or stop the run with Docker's error. A run with a command that

@@ -163,9 +163,20 @@ func unsure(check Check, hint string) Check {
 }
 
 func judgeRecreate(oldFacts, newFacts Facts, options Options) Check {
-	switch {
-	case len(options.Volumes) == 0:
+	if len(options.Volumes) == 0 {
 		return checkf(checkRecreate, Skip, "no volumes; name one with -v")
+	}
+
+	if !oldFacts.Restarted || !oldFacts.keepsData() {
+		check, failed := judgeFailedAtFirst(oldFacts, newFacts, options)
+		onlyNewStopped := oldFacts.Restarted && !newFacts.Restarted
+
+		if failed && (check.Status == Break || !onlyNewStopped) {
+			return check
+		}
+	}
+
+	switch {
 	case !oldFacts.Restarted:
 		return checkf(checkRecreate, Skip, "the old image does not restart on its own data either%s",
 			hostnameAdvice(options))
@@ -208,19 +219,16 @@ func hostnameAdvice(options Options) string {
 }
 
 func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
-	hint := readinessHint(newFacts, options)
 	mask := newMasker(options.Env)
 
 	switch {
-	case newFacts.Write.CommandMissing || newFacts.Read.CommandMissing:
+	case newFacts.commandMissing():
 		return checkf(checkRecreate, Skip,
 			"the -write or -read command is not in the new image; use one that both images have")
 	case newFacts.Write.Ran && !newFacts.Write.OK:
-		return unsure(checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
-			whyWriteFailed(newFacts.Write, oldFacts, newFacts)), hint)
+		return judgeFailedWrite(oldFacts, newFacts, options)
 	case !newFacts.Read.OK:
-		return unsure(checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
-			whyReadFailed(newFacts.Read, oldFacts, newFacts)), hint)
+		return judgeFailedRead(oldFacts, newFacts, options)
 	case !newFacts.keepsData():
 		return judgeChangedData(oldFacts, newFacts, mask)
 	case !newFacts.Read.showsSameAs(oldFacts.Read) && newFacts.Read.showsNothing(oldFacts.Read):
@@ -232,6 +240,29 @@ func judgeKeptData(oldFacts, newFacts Facts, options Options) Check {
 	default:
 		return compareKeptData(oldFacts.Read, newFacts.Read, newFacts.ReadAgain, mask)
 	}
+}
+
+func judgeFailedAtFirst(oldFacts, newFacts Facts, options Options) (Check, bool) {
+	switch {
+	case newFacts.commandMissing():
+		return Check{}, false
+	case oldFacts.Write.OK && newFacts.Write.Ran && !newFacts.Write.OK:
+		return judgeFailedWrite(oldFacts, newFacts, options), true
+	case oldFacts.Read.OK && !newFacts.Read.OK:
+		return judgeFailedRead(oldFacts, newFacts, options), true
+	default:
+		return Check{}, false
+	}
+}
+
+func judgeFailedWrite(oldFacts, newFacts Facts, options Options) Check {
+	return unsure(checkf(checkRecreate, Break, "the -write command fails on the new image: %s",
+		whyWriteFailed(newFacts.Write, oldFacts, newFacts)), readinessHint(newFacts, options))
+}
+
+func judgeFailedRead(oldFacts, newFacts Facts, options Options) Check {
+	return unsure(checkf(checkRecreate, Break, "the -read command fails on the new image: %s",
+		whyReadFailed(newFacts.Read, oldFacts, newFacts)), readinessHint(newFacts, options))
 }
 
 func judgeChangedData(oldFacts, newFacts Facts, mask func(string) string) Check {

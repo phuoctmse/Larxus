@@ -285,7 +285,7 @@ turns `/data` into a Windows path.
 | --- | --- | --- |
 | start | the new image exits, also while it is being checked, or never becomes ready | |
 | data placement | the old image writes to the volume, the new one does not, or writes most of that data elsewhere | a volume |
-| recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
+| recreate | data is gone once the container is recreated or never shows, or `-write` or `-read` works on the old image and fails on the new one | `-write`, `-read` |
 | old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
 | ports | a TCP or UDP port that was reachable is closed or loopback-only | an amd64 or arm64 image; `-ready` or a `HEALTHCHECK` to be sure |

@@ -169,6 +169,13 @@ code cannot show.
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
   does not soften.
+- An old image that does not restart, or does not keep its data, gives nothing to
+  compare after the recreate. Its first run still does. So a `-write` or `-read` that
+  succeeded there and fails in the first run of the new image is judged before that
+  skip, in the same way. A command that failed on both images, or only after a restart,
+  is not judged this way, and a missing command leaves the skip as it was. When only
+  the new image does not restart and the failure would be a skip after a guess, the
+  restart is judged instead, so that no break is lost.
 - When the new image was ready by a guess and was killed at its first stop, the kill may
   have broken its own data. A new image that then does not restart makes `recreate` a
   skip, which still shows why it failed. It stays a break when `-read` answered in the

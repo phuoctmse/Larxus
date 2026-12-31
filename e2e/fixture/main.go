@@ -65,6 +65,10 @@ func run(ctx context.Context, name string, args []string) error {
 		}
 	}
 
+	if args[0] == os.Getenv("REFUSE") {
+		return errors.New("NOREPLICAS refused to " + args[0])
+	}
+
 	switch args[0] {
 	case "put":
 		return store(stored, []byte(args[1]))
@@ -380,11 +384,27 @@ func beforePreparing(folder string) (bool, error) {
 		return stopped, err
 	}
 
+	if err := refuseSecondStart(folder); err != nil {
+		return false, err
+	}
+
 	if err := wipe(folder); err != nil {
 		return false, err
 	}
 
 	return false, errors.Join(writeOutsideData(), writeLargeFile())
+}
+
+func refuseSecondStart(folder string) error {
+	if os.Getenv("SINGLEUSE") == "" {
+		return nil
+	}
+
+	if err := os.MkdirAll(folder, ownFolder); err != nil {
+		return err
+	}
+
+	return os.Mkdir(filepath.Join(folder, "used"), ownFolder)
 }
 
 func wipe(folder string) error {

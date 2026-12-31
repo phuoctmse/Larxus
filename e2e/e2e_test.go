@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +58,7 @@ func dockerfiles() map[string]string {
 
 	withoutShell := strings.Replace(ownedByOther, "COPY app /bin/sh\n", "", 1)
 
-	return map[string]string{
+	images := map[string]string{
 		"base":     base,
 		"shared":   base + "ENV SHARED=1\n",
 		"open":     base + "ENV SHARED=1 OPEN=1\n",
@@ -77,11 +78,6 @@ func dockerfiles() map[string]string {
 		"stubborn": base + "ENV STUBBORN=1\n",
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
-		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
-		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
-		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
-		"changing": base + "ENV LISTEN_UDP=\"udp4/0.0.0.0:5353" + strings.Repeat(" udp4/0.0.0.0:changing", 3) + "\"\n",
-		"crowded":  base + "ENV LISTEN=0.0.0.0:9090 LISTEN_UDP=\"" + strings.Repeat(" udp4/127.0.0.1:0", 600) + "\"\n",
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
@@ -108,6 +104,22 @@ func dockerfiles() map[string]string {
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 		"quiet":    base + "ENV QUIET=1\n",
 		"bare":     strings.Replace(base, "COPY app /bin/sh\n", "", 1) + "ENV QUIET=1\n",
+	}
+	maps.Copy(images, moreDockerfiles())
+
+	return images
+}
+
+func moreDockerfiles() map[string]string {
+	return map[string]string{
+		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
+		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
+		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
+		"changing": base + "ENV LISTEN_UDP=\"udp4/0.0.0.0:5353" + strings.Repeat(" udp4/0.0.0.0:changing", 3) + "\"\n",
+		"crowded":  base + "ENV LISTEN=0.0.0.0:9090 LISTEN_UDP=\"" + strings.Repeat(" udp4/127.0.0.1:0", 600) + "\"\n",
+		"single":   base + "ENV SINGLEUSE=1\n",
+		"noput":    base + "ENV REFUSE=put\n",
+		"noget":    base + "ENV REFUSE=get\n",
 	}
 }
 
@@ -979,6 +991,58 @@ func TestStillBlamesWhatAGuessDoesNotExplain(t *testing.T) {
 				t.Errorf("breaks = %q, want them to mention %q", details, test.mentionedAs)
 			}
 		})
+	}
+}
+
+func TestNamesACommandThatFailsWhenTheOldImageCannotBeRecreated(t *testing.T) {
+	const advice = "it may not have finished starting; add -ready to be sure"
+
+	for _, test := range []struct{ oldName, newName, command string }{
+		{"single", "noput", "-write"},
+		{"wipes", "noget", "-read"},
+	} {
+		t.Run(test.newName, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			detail := "the " + test.command + " command fails on the new image: NOREPLICAS"
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectCheck(t, report, expected(recreate, compare.Break, detail))
+
+			options.Ready, options.Settle = nil, 3*time.Second
+
+			if report, err = runLarxus(t, options); err != nil {
+				t.Fatal(err)
+			}
+
+			expectCheck(t, report, expected(recreate, compare.Skip, detail))
+			expectCheck(t, report, expected(recreate, compare.Skip, advice))
+
+			if breaks, _ := breaksIn(report); len(breaks) != 0 {
+				t.Errorf("breaks = %q after a guess\n%+v", breaks, report.Checks)
+			}
+		})
+	}
+}
+
+func TestAnImageThatStartsOnlyOnceIsNoBreakOfItself(t *testing.T) {
+	for _, ready := range [][]string{{app, "listening"}, nil} {
+		options := compareOptions("single", "single")
+		options.Ready, options.Settle = ready, 3*time.Second
+
+		report, err := runLarxus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if breaks, _ := breaksIn(report); len(breaks) != 0 {
+			t.Errorf("ready %q: breaks = %q\n%+v", ready, breaks, report.Checks)
+		}
+
+		expectCheck(t, report, expected(recreate, compare.Skip, "does not restart on its own data either"))
 	}
 }
 
