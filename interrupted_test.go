@@ -29,9 +29,11 @@ type interruptedDocker struct {
 	interruptedAt string
 	stuck         string
 	failures      int
+	uncreatable   string
 
 	mutex  sync.Mutex
 	failed int
+	gone   map[string]bool
 }
 
 func (f *interruptedDocker) ServeHTTP(res http.ResponseWriter, req *http.Request) {
@@ -45,6 +47,12 @@ func (f *interruptedDocker) ServeHTTP(res http.ResponseWriter, req *http.Request
 
 	switch path.Base(req.URL.Path) {
 	case "create":
+		if f.uncreatable != "" && strings.HasSuffix(req.URL.Query().Get("name"), f.uncreatable) {
+			http.Error(res, `{"message":"no space left on device"}`, http.StatusInternalServerError)
+
+			return
+		}
+
 		if err := json.NewEncoder(res).Encode(engine.Container{ID: req.URL.Query().Get("name")}); err != nil {
 			http.Error(res, err.Error(), http.StatusInternalServerError)
 		}
@@ -82,6 +90,18 @@ func (f *interruptedDocker) remove(res http.ResponseWriter, target string) {
 
 		return
 	}
+
+	if f.gone[target] {
+		http.Error(res, `{"message":"no such object"}`, http.StatusNotFound)
+
+		return
+	}
+
+	if f.gone == nil {
+		f.gone = map[string]bool{}
+	}
+
+	f.gone[target] = true
 
 	res.WriteHeader(http.StatusNoContent)
 }
@@ -142,6 +162,7 @@ func TestLeftLine(t *testing.T) {
 		last   string
 	}{
 		{"everything removed", interruptedDocker{interruptedAt: atStart}, allRemoved},
+		{"removed again, then not found", interruptedDocker{interruptedAt: later}, allRemoved},
 		{"a container stays", interruptedDocker{interruptedAt: atStart, stuck: "/containers/"}, someLeft},
 		{"a volume stays", interruptedDocker{interruptedAt: atStart, stuck: "/volumes/"}, someLeft},
 		{"only the old container stays", interruptedDocker{interruptedAt: atStart, stuck: "-old-1"}, someLeft},
@@ -176,6 +197,24 @@ func TestNoLeftLine(t *testing.T) {
 
 	if got.code != exitNothingBroke || !strings.Contains(got.stdout, "No break found") {
 		t.Errorf("exit code %d, want %d; stdout %q", got.code, exitNothingBroke, got.stdout)
+	}
+
+	if !strings.Contains(got.stderr, "could not remove volume ") || strings.Contains(got.stderr, "may be left") {
+		t.Errorf("stderr %q", got.stderr)
+	}
+}
+
+func TestFailedRunLeftLine(t *testing.T) {
+	const failed = "larxus: no space left on device\n"
+
+	docker := &interruptedDocker{stuck: "/volumes/", uncreatable: "-new-1"}
+	t.Setenv("DOCKER_HOST", serveInterrupted(t, docker))
+
+	got := runAgainst(t, docker)
+
+	if got.code != exitCouldNotCompare || !strings.HasSuffix(got.stderr, failed) || got.stdout != "" {
+		t.Errorf("exit code %d, want %d; stderr %q, want it to end with %q; stdout %q",
+			got.code, exitCouldNotCompare, got.stderr, failed, got.stdout)
 	}
 
 	if !strings.Contains(got.stderr, "could not remove volume ") || strings.Contains(got.stderr, "may be left") {

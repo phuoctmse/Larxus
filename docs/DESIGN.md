@@ -99,11 +99,14 @@ code cannot show.
 - Containers are removed by name, and the removal is set up before the
   container is created. So it also covers a container that was created just as
   the run was interrupted. A container that does not exist is not an error.
-- An interrupted run says that everything was removed only when it was. Each removal
-  that fails is noted under the name of the container or volume, and a later removal
-  of the same one that succeeds, or finds nothing, takes the note away. The last line
-  then says that some may be left, not that they are: Docker may still remove a
-  container after larxus stopped waiting.
+- An interrupted run says that everything was removed only when every removal
+  succeeded in the end, as far as Docker reports it. Docker does not report an
+  anonymous volume that it could not remove: it answers success when the container is
+  gone and only logs the volume. Each removal that fails is noted under the name of the
+  container or volume, and a later removal of the same one that succeeds, or finds
+  nothing, takes the note away. When a note stays, the last line says that some may be
+  left, not that they are: Docker may still remove a container after larxus stopped
+  waiting.
 - Removing a container also removes its anonymous volumes.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
