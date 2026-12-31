@@ -118,7 +118,7 @@ func Run(
 		NewImage:      Image{ID: mask(run.newImage.ID), Digest: mask(run.newImage.Digest)},
 	}
 
-	return report, maskError(ctx, err, mask)
+	return report, run.markLeftBehind(maskError(ctx, err, mask))
 }
 
 func maskError(ctx context.Context, err error, mask func(string) string) error {
@@ -140,6 +140,7 @@ type runner struct {
 	logf               func(string, ...any)
 	dockerVersion      string
 	oldImage, newImage Image
+	leftBehind         sync.Map
 }
 
 const (
@@ -295,7 +296,10 @@ func (r *runner) removeVolumes(ctx context.Context, sides ...map[string]string) 
 
 	for _, volumes := range sides {
 		for _, name := range volumes {
-			if err := r.docker.RemoveVolume(ctx, name); err != nil {
+			err := r.docker.RemoveVolume(ctx, name)
+			r.noteRemoval("volume "+name, err)
+
+			if err != nil {
 				r.logf("could not remove volume %s: %v (run: larxus clean)", name, err)
 			}
 		}

@@ -513,7 +513,10 @@ func (r *runner) removeContainer(ctx context.Context, name string) {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
 
-	if err := r.docker.RemoveWithAnonymousVolumes(ctx, name); err != nil && !engine.IsNotFound(err) {
+	err := r.docker.RemoveWithAnonymousVolumes(ctx, name)
+	r.noteRemoval("container "+name, err)
+
+	if err != nil && !engine.IsNotFound(err) {
 		r.logf("could not remove container %s: %v (run: larxus clean)", name, err)
 	}
 }
