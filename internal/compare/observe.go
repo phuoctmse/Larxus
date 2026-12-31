@@ -91,6 +91,10 @@ func (f Facts) volumeFiles() int {
 	return files
 }
 
+func (f Facts) commandMissing() bool {
+	return f.Write.CommandMissing || f.Read.CommandMissing
+}
+
 func (f Facts) keepsData() bool {
 	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }

@@ -45,6 +45,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `recreate` is a break when `-write` or `-read` works on the old image and fails on
+  the new one in their first runs, also when the old image does not restart or does
+  not keep its data. It was not checked, and the failed command was not named. After a
+  guess of the new image's readiness it stays not checked and names the command.
+  A command that the new image lacks is not checked, not a break.
 - An interrupted run no longer says that the temporary containers and volumes were
   removed when Docker reported that one of them could not be removed. It says that
   some may be left and to run `larxus clean`.
