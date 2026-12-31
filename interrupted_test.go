@@ -117,7 +117,10 @@ func runAgainst(t *testing.T, docker *interruptedDocker) outcome {
 
 	docker.interrupt = cancel
 
-	var stdout, stderr bytes.Buffer
+	var (
+		stdout bytes.Buffer
+		stderr lockedBuffer
+	)
 
 	args := []string{"-v", "/data", "-settle", "10ms", "-timeout", "10s", "old", "new"}
 	code := app{stdout: &stdout, stderr: &stderr}.run(ctx, args)
