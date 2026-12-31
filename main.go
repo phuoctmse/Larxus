@@ -172,13 +172,21 @@ func (a app) compare(ctx context.Context, options compare.Options, required []st
 	report, err := compare.Run(ctx, docker, options, progress)
 	if err != nil {
 		if ctx.Err() != nil {
-			err = errors.New("interrupted; temporary containers and volumes were removed")
+			err = interrupted(err)
 		}
 
 		return a.fail(err)
 	}
 
 	return a.report(report, required, asJSON)
+}
+
+func interrupted(err error) error {
+	if _, left := errors.AsType[*compare.LeftBehindError](err); left {
+		return errors.New("interrupted; some temporary containers or volumes may be left; run: larxus clean")
+	}
+
+	return errors.New("interrupted; temporary containers and volumes were removed")
 }
 
 func (a app) report(report compare.Report, required []string, asJSON bool) int {
