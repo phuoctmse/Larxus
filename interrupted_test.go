@@ -47,15 +47,7 @@ func (f *interruptedDocker) ServeHTTP(res http.ResponseWriter, req *http.Request
 
 	switch path.Base(req.URL.Path) {
 	case "create":
-		if f.uncreatable != "" && strings.HasSuffix(req.URL.Query().Get("name"), f.uncreatable) {
-			http.Error(res, `{"message":"no space left on device"}`, http.StatusInternalServerError)
-
-			return
-		}
-
-		if err := json.NewEncoder(res).Encode(engine.Container{ID: req.URL.Query().Get("name")}); err != nil {
-			http.Error(res, err.Error(), http.StatusInternalServerError)
-		}
+		f.create(res, req.URL.Query().Get("name"))
 	case "start":
 		if f.interruptedAt != "" && strings.HasSuffix(path.Dir(req.URL.Path), f.interruptedAt) {
 			f.interrupt()
@@ -76,6 +68,18 @@ func (f *interruptedDocker) ServeHTTP(res http.ResponseWriter, req *http.Request
 	case "logs", "stop", "pause", "unpause":
 	default:
 		fmt.Fprint(res, `{}`)
+	}
+}
+
+func (f *interruptedDocker) create(res http.ResponseWriter, name string) {
+	if f.uncreatable != "" && strings.HasSuffix(name, f.uncreatable) {
+		http.Error(res, `{"message":"no space left on device"}`, http.StatusInternalServerError)
+
+		return
+	}
+
+	if err := json.NewEncoder(res).Encode(engine.Container{ID: name}); err != nil {
+		http.Error(res, err.Error(), http.StatusInternalServerError)
 	}
 }
 
