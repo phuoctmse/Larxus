@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	exitNotFound    = 127
 	ownerOnly       = 0o600
 	ownFolder       = 0o700
 	readableByAll   = 0o644
@@ -42,9 +43,26 @@ const (
 
 func main() {
 	if err := run(context.Background(), filepath.Base(os.Args[0]), os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(report(err))
 	}
+}
+
+type notFoundError struct{ command string }
+
+func (e notFoundError) Error() string { return "sh: 1: " + e.command + ": not found" }
+
+func report(err error) int {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exit.ExitCode()
+	}
+
+	fmt.Fprintln(os.Stderr, err)
+
+	if _, ok := errors.AsType[notFoundError](err); ok {
+		return exitNotFound
+	}
+
+	return 1
 }
 
 func run(ctx context.Context, name string, args []string) error {
@@ -55,8 +73,8 @@ func run(ctx context.Context, name string, args []string) error {
 
 	stored := filepath.Join(folder, cmp.Or(os.Getenv("FILE"), "value"))
 
-	if name == "sh" {
-		return runAsShell(ctx, args[1])
+	if line := shellLine(name, args); line != "" {
+		return runAsShell(ctx, line)
 	}
 
 	if os.Getenv("WARMUP") != "" && slices.Contains([]string{"put", "get", "ok"}, args[0]) {
@@ -84,6 +102,19 @@ func run(ctx context.Context, name string, args []string) error {
 		return serve(ctx, folder)
 	default:
 		return fmt.Errorf("unknown command %s", args[0])
+	}
+}
+
+func shellLine(name string, args []string) string {
+	helper := os.Getenv("HELPER")
+
+	switch {
+	case name == "sh":
+		return args[1]
+	case name == "client" && helper != "":
+		return "sh -c " + helper
+	default:
+		return ""
 	}
 }
 
@@ -163,7 +194,12 @@ func runAsShell(ctx context.Context, line string) error {
 	command := exec.CommandContext(ctx, words[0], words[1:]...)
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 
-	return command.Run()
+	err := command.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		return notFoundError{words[0]}
+	}
+
+	return err
 }
 
 func checkOffline() error {

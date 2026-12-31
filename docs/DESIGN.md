@@ -176,7 +176,8 @@ code cannot show.
 - `recreate` decides in this order: the checks that need no command of the new image; a
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
-  does not soften.
+  does not soften. Only a `-read` that the shell of `sh -c` cannot find comes after a
+  failing `-write`, see Commands without a shell.
 - An old image that does not restart, or does not keep its data, gives nothing to
   compare after the recreate. Its first run still does. So a `-write` or `-read` that
   succeeded there and fails in the first run of the new image is judged before that
@@ -355,7 +356,39 @@ code cannot show.
   of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
-  command says nothing about the data, so `recreate` and `old data` are skipped.
+  command says nothing about the data, so `recreate` and `old data` are skipped, and
+  `data placement` as described under Readiness.
+- With `sh -c '...'` Docker finds the shell, and the shell misses the program. For
+  `-write` and `-read`, that counts as missing too when the exit code is 127 and the last
+  line on standard error is the shell's own `not found`. The last line of standard output
+  counts when standard error is empty, as after `2>&1`.
+- `-ready` does not use this, because a program can appear while the image starts, so
+  larxus keeps asking. Nor does `-health`: a program that its shell cannot find is a
+  failure there, see Readiness.
+- The message counts only when the shell that `-c` was given to says it: `sh`, `ash`,
+  `dash` or `bash`. The line must start with the name of that shell, or with the name that
+  follows the script, and must name a word of the script. So a client that is there but
+  calls a helper that is missing stays a failure. A script says its own name instead, and
+  a shell that the client starts names the helper, which is not in the script of the user.
+- The wording was taken from real images: `sh: client: not found` and
+  `sh: line 0: client: not found` (older and newer BusyBox), `sh: 1: client: not found`
+  (dash), `bash: line 1: client: command not found` (bash). `exec` and `eval` add their
+  name before or after the number.
+- A `-write` that fails with another exit code is judged before a `-read` that the shell
+  cannot find. Otherwise a real failure of the new image would no longer be a break.
+- The accepted limits of that. These stay a failure, so they can be a false break:
+  - bash answers a missing full path with `No such file or directory`, and a program whose
+    interpreter is missing with `required file not found`.
+  - The name comes from a variable that is set outside the script, or the script hides the
+    message, as `2>/dev/null` does, or prints another line after it.
+  - The shell is another one, speaks another language than English, or is started by
+    another program that is not told its name, such as `su -c`.
+- And these count as missing, although the client may be there, so a real break can end as
+  "not checked":
+  - BusyBox and dash also say `not found` when the interpreter of a script is missing.
+  - A client that prints the same line itself, with the name of the shell and a word of
+    the script, and exits with 127.
+  - A script that goes on after the client failed and ends with a program that is missing.
 
 ## Required checks
 
@@ -836,7 +869,8 @@ code cannot show.
 - `touches` changes only the mode of a folder that holds a file of the image, and
   writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
-  shell and runs the words of `sh -c "..."` as a command.
+  shell and runs the words of `sh -c "..."` as a command. It says that a command is not
+  found as dash does, with exit code 127.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
   `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
   32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
@@ -869,6 +903,9 @@ code cannot show.
 - `quiet` and `bare` write no file of their own when they start. `bare` also has no
   shell, so a `-write` command that runs a shell is missing there. Every other image
   with a volume writes there at the start, which keeps the break.
+- `client` and `tidy` also have the program as `client`, which `quiet` lacks. `tidy` writes
+  no file of its own. `cannot`, `forgets` and `helpless` are `tidy` with a client that
+  fails: it refuses to write, loses the value at each start, or calls a missing helper.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
