@@ -359,9 +359,9 @@ code cannot show.
   command says nothing about the data, so `recreate` and `old data` are skipped, and
   `data placement` as described under Readiness.
 - With `sh -c '...'` Docker finds the shell, and the shell misses the program. For
-  `-write` and `-read`, that counts as missing too when the exit code is 127 and the last
-  line on standard error is the shell's own `not found`. The last line of standard output
-  counts when standard error is empty, as after `2>&1`.
+  `-write` and `-read`, that counts as missing too when the exit code is 127, the last
+  line on standard error is the shell's own `not found`, and no other program ran before.
+  The last line of standard output counts when standard error is empty, as after `2>&1`.
 - `-ready` does not use this, because a program can appear while the image starts, so
   larxus keeps asking. Nor does `-health`: a program that its shell cannot find is a
   failure there, see Readiness.
