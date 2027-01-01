@@ -112,6 +112,7 @@ func dockerfiles() map[string]string {
 
 func moreDockerfiles() map[string]string {
 	client := base + "COPY app /bin/client\n"
+	inVolume := strings.Replace(base, "VOLUME", "COPY --chown=1000:1000 app /data/client\nVOLUME", 1)
 
 	return map[string]string{
 		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
@@ -127,6 +128,9 @@ func moreDockerfiles() map[string]string {
 		"cannot":   client + "ENV QUIET=1 REFUSE=put\n",
 		"forgets":  client + "ENV QUIET=1 WIPE=1\n",
 		"helpless": client + "ENV QUIET=1 HELPER=helper\n",
+		"flushes":  client + "COPY app /bin/flush\nENV QUIET=1\n",
+		"astray":   client + "COPY --chown=1000:1000 empty /tmp\nENV QUIET=1 DATA=/tmp\n",
+		"installs": inVolume + "ENV QUIET=1 PATH=/data:/bin\n",
 	}
 }
 
@@ -1103,6 +1107,51 @@ func TestACommandThatTheShellCannotFindIsNotLostData(t *testing.T) {
 		t.Run(test.oldName+" to "+test.newName, func(t *testing.T) {
 			options := compareOptions(test.oldName, test.newName)
 			options.Write, options.Read = []string{"sh", "-c", "client put 42"}, []string{"sh", "-c", "client get"}
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range test.want {
+				expectCheck(t, report, want)
+			}
+		})
+	}
+}
+
+func TestAProgramThatTheShellFindsIsJudged(t *testing.T) {
+	const (
+		put, get = "client put 42", "client get"
+		noFlush  = "sh: 1: flush: not found"
+		notInNew = "command is not in the new image"
+	)
+
+	fine := func(name string) compare.Check { return expected(name, compare.OK, "") }
+	skipped := func(name string) compare.Check { return expected(name, compare.Skip, notInNew) }
+	broke := func(name, detail string) compare.Check { return expected(name, compare.Break, detail) }
+	lost := []compare.Check{broke(placement, "none there"), broke(recreate, noFlush), broke(oldData, "does not see data")}
+
+	for _, test := range []struct {
+		oldName, newName, write, read string
+		want                          []compare.Check
+	}{
+		{"flushes", "astray", put + " && flush ok", get, lost},
+		{"flushes", "astray", put + "; flush ok", get, lost},
+		{"flushes", "forgets", put, get + "; flush ok", []compare.Check{broke(recreate, noFlush), broke(oldData, noFlush)}},
+		{"flushes", "tidy", put + " && flush ok", get, []compare.Check{
+			fine(placement), broke(recreate, noFlush), fine(oldData),
+		}},
+		{"flushes", "quiet", put + "; flush ok", get, []compare.Check{
+			skipped(placement), skipped(recreate), skipped(oldData),
+		}},
+		{"tidy", "installs", put, get, []compare.Check{
+			fine(placement), fine(recreate), broke(oldData, "sh: 1: client: not found"),
+		}},
+	} {
+		t.Run(test.newName+" "+test.write+" "+test.read, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Write, options.Read = []string{"sh", "-c", test.write}, []string{"sh", "-c", test.read}
 
 			report, err := runLarxus(t, options)
 			if err != nil {

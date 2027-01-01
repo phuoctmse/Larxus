@@ -450,7 +450,7 @@ func judgeReadingOldData(oldFacts, newFacts Facts, result upgrade, options Optio
 	case !result.read.Ran:
 		return checkf(checkOldData, Skip,
 			"the new image starts on the old data, but it was not read back; add -write and -read")
-	case result.read.missing():
+	case result.read.CommandMissing || result.read.MissingInShell && !newFacts.Read.OK:
 		return checkf(checkOldData, Skip, "the -read command is not in the new image; use one that both images have")
 	case !oldFacts.keepsData():
 		return checkf(checkOldData, Skip, "the old image does not read the same from its own data either%s",

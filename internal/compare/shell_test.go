@@ -63,7 +63,7 @@ func TestShellSaysThatACommandIsMissing(t *testing.T) {
 		{[]string{"bash", "-o", "pipefail", "-c", put}, 127, "bash: line 1: client: command not found", true},
 		{[]string{"env", "A=1", "sh", "-c", put}, 127, "sh: 1: client: not found", true},
 		{[]string{"busybox", "sh", "-c", put}, 127, "sh: line 0: client: not found", true},
-		{[]string{"sh", "-c", "warm; client put"}, 127, "a warning\r\nsh: 1: client: not found\n", true},
+		{[]string{"sh", "-c", put}, 127, "a warning\r\nsh: 1: client: not found\n", true},
 	})
 
 	redirected := engine.ExecResult{Code: 127, Output: "sh: 1: client: not found", Stdout: "sh: 1: client: not found"}
@@ -129,6 +129,7 @@ func TestJudgeACommandThatTheShellMisses(t *testing.T) {
 		lost   = "the old image wrote 3 files to /data, the new one wrote none there"
 		noKept = "the old image does not keep the -write data either; " +
 			"if it stores data under its host name, set one with -hostname"
+		unseen          = "the new image starts but does not see data written by the old one (sh: 1: put: not found)"
 		noRestartEither = "the old image does not restart on its own data either; " +
 			"if it stores data under its host name, set one with -hostname"
 	)
@@ -173,7 +174,14 @@ func TestJudgeACommandThatTheShellMisses(t *testing.T) {
 		sameFor("both", both, noRead),
 		sameFor("both, with -fail-on-warning", all(both, failOnWarning), noRead),
 		sameFor("only -read", shellMissesRead, noRead),
-		sameFor("only on the old data", func(seen *situation) { seen.result.read = shellMissed() }, noRead),
+		sameFor("-read fails in the first run, and is not found on the old data", func(seen *situation) {
+			seen.newFacts.Read, seen.result.read = failed("refused"), shellMissed()
+		}, noRead),
+		unsureWhenNewGuessed("only on the old data", func(seen *situation) { seen.result.read = shellMissed() },
+			broke(unseen), broke(unseen+mayNotHaveStarted)),
+		sameFor("without a shell, only on the old data", func(seen *situation) {
+			seen.result.read = Probe{Ran: true, CommandMissing: true, Output: "no such program"}
+		}, noRead),
 		sameFor("only -write", all(newWroteNothing, shellMissesWrite), Check{
 			Status: OK, Detail: "the new image reads data written by the old one",
 		}),
@@ -230,12 +238,16 @@ func (f *shellDocker) start(id, command string) string {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 
-	image, _, _ := strings.Cut(id, "-")
-	if f.misses[image+" "+command] == 0 {
+	from, _, _ := strings.Cut(id, "-")
+	if f.misses[id+" "+command] > 0 {
+		from = id
+	}
+
+	if f.misses[from+" "+command] == 0 {
 		return "command"
 	}
 
-	f.misses[image+" "+command]--
+	f.misses[from+" "+command]--
 	f.missesAsked++
 	f.dead = f.dead || f.dies == id && f.exitsAfter == command
 
@@ -302,6 +314,10 @@ func TestRunWithACommandThatTheShellMisses(t *testing.T) {
 				dies: "new-1", exitsAfter: shellWrite,
 				misses: map[string]int{"new " + shellWrite: always},
 			}, checkStart, Break, "the new image became ready, then exited with code 3",
+		},
+		{
+			"-read, only on the old data", &shellDocker{misses: map[string]int{"new-3 " + shellRead: always}},
+			checkOldData, Break, "does not see data written by the old one (sh: 1: client: not found)",
 		},
 		{
 			"-read, and the image exits on the old data", &shellDocker{

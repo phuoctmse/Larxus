@@ -56,11 +56,11 @@ func report(err error) int {
 		return exit.ExitCode()
 	}
 
-	fmt.Fprintln(os.Stderr, err)
-
 	if _, ok := errors.AsType[notFoundError](err); ok {
 		return exitNotFound
 	}
+
+	fmt.Fprintln(os.Stderr, err)
 
 	return 1
 }
@@ -189,14 +189,31 @@ func warn(file string) error {
 	return nil
 }
 
-func runAsShell(ctx context.Context, line string) error {
+func runAsShell(ctx context.Context, script string) error {
+	var err error
+
+	for always := range strings.SplitSeq(script, "; ") {
+		for line := range strings.SplitSeq(always, " && ") {
+			if err = runLine(ctx, line); err != nil {
+				break
+			}
+		}
+	}
+
+	return err
+}
+
+func runLine(ctx context.Context, line string) error {
 	words := strings.Fields(line)
 	command := exec.CommandContext(ctx, words[0], words[1:]...)
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 
 	err := command.Run()
 	if errors.Is(err, exec.ErrNotFound) {
-		return notFoundError{words[0]}
+		missing := notFoundError{words[0]}
+		fmt.Fprintln(os.Stderr, missing)
+
+		return missing
 	}
 
 	return err

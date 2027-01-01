@@ -23,13 +23,27 @@ func missingInShell(argv []string, result engine.ExecResult) bool {
 		return false
 	}
 
-	message, isShell := strings.CutPrefix(lastLine(cmp.Or(result.Stderr, result.Stdout)), call.speaker+": ")
-	found := shellNotFound.FindStringSubmatch(message)
+	missing := call.missingPrograms(cmp.Or(result.Stderr, result.Stdout))
+	last := missing[len(missing)-1]
 
-	return isShell && found != nil && slices.Contains(shellWords(call.script), found[1])
+	return slices.Contains(shellWords(call.script), last) && nothingRanBefore(call.script, missing)
 }
 
 type shellCall struct{ speaker, script string }
+
+func (c shellCall) missingPrograms(output string) []string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	programs := make([]string, len(lines))
+
+	for i, line := range lines {
+		message, isShell := strings.CutPrefix(strings.TrimSpace(line), c.speaker+": ")
+		if found := shellNotFound.FindStringSubmatch(message); isShell && found != nil {
+			programs[i] = found[1]
+		}
+	}
+
+	return programs
+}
 
 func shellCallIn(argv []string) shellCall {
 	shell := slices.IndexFunc(argv, isShell)
@@ -74,10 +88,4 @@ func isCommandOption(word string) bool {
 
 func shellWords(script string) []string {
 	return strings.FieldsFunc(script, func(char rune) bool { return strings.ContainsRune(betweenShellWords, char) })
-}
-
-func lastLine(text string) string {
-	text = strings.TrimSpace(text)
-
-	return strings.TrimSpace(text[strings.LastIndex(text, "\n")+1:])
 }
