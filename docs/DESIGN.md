@@ -360,37 +360,50 @@ code cannot show.
   `data placement` as described under Readiness.
 - With `sh -c '...'` Docker finds the shell, and the shell misses the program. For
   `-write` and `-read`, that counts as missing too when the exit code is 127, the last
-  line on standard error is the shell's own `not found`, and no other program ran before.
-  The last line of standard output counts when standard error is empty, as after `2>&1`.
+  line on standard error is the shell's own `not found`, and the script is simple enough
+  to know that no program ran. The last line of standard output counts when standard error
+  is empty, as after `2>&1`.
 - `-ready` does not use this, because a program can appear while the image starts, so
   larxus keeps asking. Nor does `-health`: a program that its shell cannot find is a
   failure there, see Readiness.
 - The message counts only when the shell that `-c` was given to says it: `sh`, `ash`,
   `dash` or `bash`. The line must start with the name of that shell, or with the name that
-  follows the script, and must name a word of the script. So a client that is there but
+  follows the script, and must name a program of the script. So a client that is there but
   calls a helper that is missing stays a failure. A script says its own name instead, and
   a shell that the client starts names the helper, which is not in the script of the user.
 - The wording was taken from real images: `sh: client: not found` and
   `sh: line 0: client: not found` (older and newer BusyBox), `sh: 1: client: not found`
   (dash), `bash: line 1: client: command not found` (bash). `exec` and `eval` add their
   name before or after the number.
-- A missing program says nothing about a program that ran before it. In
-  `cset 42 && cflush`, `cset` may have written to the wrong folder, and a skip would hide
-  that lost data. So the script counts as missing only when nothing ran before the
-  missing program, or only commands of the shell itself that store nothing, such as `cd`,
-  `export`, `set`, `echo` or `test`. Otherwise the failure is judged like any other.
-- An output redirection before the missing program can store data too, unless it goes to
-  `/dev/null` or to another open output, as `>&2` does. `.`, `source`, `trap` and `eval`
-  can run anything. Only the text of `eval` and of `sh -c` inside the script is read, when
-  it has no variable, backslash or command substitution.
-- larxus does not parse the shell. It splits the script into words and commands, and keeps
-  the failure when it meets something it does not know, or that can run in another order
-  than it is written: a function, a loop, `case`, backquotes, or a `$(...)` that is not
-  the value of a variable.
-- A program that the same shell also reported as not found did not run. So
-  `cget | cfmt` counts as missing when both are missing, whichever message comes last. The
-  same program twice is fine as well, but not after a `cd` or a new `PATH` between them,
-  because the first one may have been found.
+- The command must start with the shell, and only short options may stand between it and
+  the script, such as `-ec` or `-o pipefail`. In `/wrap sh -c cflush` and
+  `sh /store.sh -c cflush` a program runs before the shell reads the script.
+- A missing program says nothing about a program that ran. In `cset 42 && cflush`, `cset`
+  may have written to the wrong folder, and a skip would hide that lost data. Code that read
+  any script to find out what ran was tried, and it misread some. So larxus accepts only a
+  script that it understands completely, and judges every other failure as usual:
+  - It is a list of commands joined by `&&`, `;`, `|` or a line end.
+  - Each command is a program that this shell reported as not found, or `cd`, `export`,
+    `set`, `echo` or an assignment. Assignments, `exec` and `command` may stand before the
+    missing program.
+  - `cd`, `export` and assignments come before the first missing program or in front of it.
+    After it, they could mean that the first one was found.
+  - Words have letters, digits, `_./:,=+@%-`, quoted text, `$NAME` and `${NAME}`. Double
+    quotes have no other `$` and no backquote.
+  - The only redirections are `2>&1` and `>/dev/null`, each as a word of its own.
+- Some scripts of that form still run a program, so these are refused as well:
+  - A `$` or a backquote in single quotes in `cd`, `export` or an assignment. A shell runs
+    the command in `PS4='$(cset 42)'; set -x`, and bash the one in
+    `RANDOM='a[$(cset 42)]'`. `$_` is refused because it can pass on such a text.
+  - An assignment, `exec` or `command` before a program when the script has another
+    program. In `command coproc; coproc cset 42` bash does not find the first `coproc`
+    and runs `cset` with the second.
+  - A program named `time`. In bash called as `sh`, `time -x` is not found, and
+    `time cset 42` runs `cset`.
+  - Some options of the shell or of `set`. `-k` turns the argument in `cflush PATH=/opt`
+    into an assignment, and `-H -o history` can put text of an earlier line into the
+    script. `-i` is an interactive shell. After `-o` only common names are accepted, such
+    as `pipefail`.
 - `old data` is skipped for a `-read` that the shell cannot find only when `-read` also
   failed in the first run of the new image. When it worked there, the program is in the
   image, and the old data hides it, for example because the client is installed into the
@@ -398,9 +411,16 @@ code cannot show.
 - A `-write` that fails with another exit code is judged before a `-read` that the shell
   cannot find. Otherwise a real failure of the new image would no longer be a break.
 - The accepted limits of that. These stay a failure, so they can be a false break:
-  - A program ran before the missing one, or may have. `cset 42 && cflush` without
-    `cflush` is a break also when the new image loses nothing. So are `sleep 1; client put`
-    and `cat file | client put`, because `sleep` and `cat` are programs too.
+  - The script has another program. `cset 42 && cflush` without `cflush` is a break also
+    when the new image loses nothing. So are `sleep 1; client put`,
+    `cat file | client put` and `test -e /x; client put`. When both are missing,
+    `cset 42 && cflush` is a break too, because the shell reports only `cset`;
+    `cset 42; cflush` is not.
+  - The script is not simple: it has `if`, parentheses, `$(...)`, a comment, `eval`, a
+    nested `sh -c`, `$1`, a pattern such as `*`, another redirection, or a program name from
+    a variable, as in `C=client; $C put`.
+  - The command does not start with the shell, as in `env A=1 sh -c`, `busybox sh -c` and
+    `timeout 5 sh -c`, or the shell has a long option or `-i`.
   - The script ends with another exit code than 127, although the client is missing:
     `client get | head -1` and `client get || echo none` end with 0, and
     `client put || exit 1` with 1.
@@ -408,20 +428,20 @@ code cannot show.
     `timeout 5 client put` and `env A=1 client put`.
   - bash answers a missing full path with `No such file or directory`, and a program whose
     interpreter is missing with `required file not found`.
-  - The name comes from a variable that is set outside the script, or the script hides the
-    message, as `2>/dev/null` does, or prints another line after it.
-  - The shell is another one, speaks another language than English, or is started by
-    another program that is not told its name, such as `su -c`.
+  - Another line comes after the message of the shell.
+  - The shell is another one or speaks another language than English.
 - And these count as missing, although the client may be there, so a real break can end as
   "not checked":
   - BusyBox and dash also say `not found`, with 127, when the interpreter of a script is
     missing, or the dynamic loader of a binary. Tried with a glibc binary in Alpine and in
     a BusyBox image with musl, and with a musl binary in Debian. bash says
     `required file not found` there, which stays a failure.
-  - A client that prints the same line itself, with the name of the shell and a word of
-    the script, and exits with 127.
-  - A program that runs after the missing one, when the script still ends with 127, as in
-    `client put; code=$?; cset 42; exit $code`. Only what comes before is looked at.
+  - A client or an `echo` that prints the same line itself, with the name of the shell and
+    a program of the script, when the command ends with 127.
+  - A login shell, as in `sh -lc`, runs the profile files of the image first. What they
+    store is not looked at.
+  - A variable of the image or of `-e` holds the text of a command, and the script assigns
+    it to a variable that bash calculates, as in `RANDOM=$X`, or sets `-x` with such a `PS4`.
 
 ## Required checks
 

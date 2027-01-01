@@ -46,13 +46,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `-write` or `-read` with `sh -c '...'` no longer counts as lost data when the shell cannot
-  find the first program of the script and exits with 127. `data placement`, `recreate` and
-  `old data` are then not checked and ask for a command that both images have, as for a
-  missing command without a shell. They were a break. It stays a break when another program
-  ran before the missing one or may have, as in `cset 42 && cflush`, when the script stores
-  something before it, when the program fails in another way, and when `-read` worked in
-  the first run of the new image and is not found only on the old data. `-ready` and
-  `-health` do not change.
+  find the program of a simple script and exits with 127, as in `cd /x && client put`.
+  `data placement`, `recreate` and `old data` are then not checked and ask for a command
+  that both images have, as for a missing command without a shell. They were a break. It
+  stays a break when the script has another program, as in `cset 42 && cflush`, or anything
+  that is not simple, such as `if`, parentheses, `$(...)`, a comment or a redirection to a
+  file, when something stands before the shell, as in `env A=1 sh -c`, when the program
+  fails in another way, and when `-read` worked in the first run of the new image and is
+  not found only on the old data. `-ready` and `-health` do not change.
 - `recreate` is a break when `-write` or `-read` works on the old image and fails on
   the new one in their first runs, also when the old image does not restart or does
   not keep its data. It was not checked, and the failed command was not named. After a
