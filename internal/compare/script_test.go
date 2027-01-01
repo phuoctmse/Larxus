@@ -73,10 +73,20 @@ func TestNothingRanBeforeTheMissingProgram(t *testing.T) {
 	}
 }
 
+func expectNotMissing(t *testing.T, scripts ...string) {
+	t.Helper()
+
+	for _, script := range scripts {
+		if shellMisses(script, "cflush") {
+			t.Errorf("%q: another program may have run before cflush, but it counts as missing", script)
+		}
+	}
+}
+
 func TestAnotherProgramMayHaveRunBeforeTheMissingOne(t *testing.T) {
 	t.Parallel()
 
-	for _, script := range []string{
+	expectNotMissing(t,
 		"cset 42 && cflush",
 		"cset 42&&cflush",
 		"cset 42; cflush",
@@ -100,6 +110,21 @@ func TestAnotherProgramMayHaveRunBeforeTheMissingOne(t *testing.T) {
 		"cflush() { cset 42; cflush; }; cflush",
 		"case a in a) cset 42;; esac; cflush",
 		"trap 'cset 42' EXIT; cflush",
+		". /lib.sh; cflush",
+		"source /lib.sh; cflush",
+		"sh /store; cflush",
+		"time cset 42; cflush",
+		"cat /in | cflush",
+		"sleep 1; cflush",
+		"cset '42; cflush",
+		`echo "; cset 42; cflush`,
+	)
+}
+
+func TestSomethingMayBeStoredBeforeTheMissingProgram(t *testing.T) {
+	t.Parallel()
+
+	expectNotMissing(t,
 		"cflush $(cset 42)",
 		`cflush "$(cset 42)"`,
 		`cflush "a $(cset 42)"`,
@@ -125,8 +150,6 @@ func TestAnotherProgramMayHaveRunBeforeTheMissingOne(t *testing.T) {
 		"> /data/v; cflush",
 		"exec > /data/v; cflush",
 		"A=1 > /data/v; cflush",
-		". /lib.sh; cflush",
-		"source /lib.sh; cflush",
 		"eval \"$A\"; cflush",
 		"eval 'cset 42'; cflush",
 		"eval 'cset 42; cflush'",
@@ -135,22 +158,12 @@ func TestAnotherProgramMayHaveRunBeforeTheMissingOne(t *testing.T) {
 		"eval 'echo 42' > /data/v; cflush",
 		`sh -c "cset 42; cflush"`,
 		`sh -c "cset 42"; cflush`,
-		"sh /store; cflush",
 		"C=cset; $C 42; cflush",
 		"C=cset; $C 42; C=cflush; $C",
 		"cd /a; cflush; cd /b; cflush",
 		"PATH=/a cflush; cflush",
 		"cflush; PATH=/a; cflush",
-		"cset '42; cflush",
-		`echo "; cset 42; cflush`,
-		"time cset 42; cflush",
-		"cat /in | cflush",
-		"sleep 1; cflush",
-	} {
-		if shellMisses(script, "cflush") {
-			t.Errorf("%q: another program may have run before cflush, but it counts as missing", script)
-		}
-	}
+	)
 }
 
 func TestSeveralProgramsThatTheShellMisses(t *testing.T) {

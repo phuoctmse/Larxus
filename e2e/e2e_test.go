@@ -1130,7 +1130,9 @@ func TestAProgramThatTheShellFindsIsJudged(t *testing.T) {
 	fine := func(name string) compare.Check { return expected(name, compare.OK, "") }
 	skipped := func(name string) compare.Check { return expected(name, compare.Skip, notInNew) }
 	broke := func(name, detail string) compare.Check { return expected(name, compare.Break, detail) }
-	lost := []compare.Check{broke(placement, "none there"), broke(recreate, noFlush), broke(oldData, "does not see data")}
+	lost := []compare.Check{
+		broke(placement, "none there"), broke(recreate, noFlush), broke(oldData, "does not see data"),
+	}
 
 	for _, test := range []struct {
 		oldName, newName, write, read string
@@ -1138,7 +1140,9 @@ func TestAProgramThatTheShellFindsIsJudged(t *testing.T) {
 	}{
 		{"flushes", "astray", put + " && flush ok", get, lost},
 		{"flushes", "astray", put + "; flush ok", get, lost},
-		{"flushes", "forgets", put, get + "; flush ok", []compare.Check{broke(recreate, noFlush), broke(oldData, noFlush)}},
+		{"flushes", "tidy", put, get + "; flush ok", []compare.Check{
+			fine(placement), broke(recreate, noFlush), broke(oldData, noFlush),
+		}},
 		{"flushes", "tidy", put + " && flush ok", get, []compare.Check{
 			fine(placement), broke(recreate, noFlush), fine(oldData),
 		}},

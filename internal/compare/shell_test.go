@@ -129,7 +129,6 @@ func TestJudgeACommandThatTheShellMisses(t *testing.T) {
 		lost   = "the old image wrote 3 files to /data, the new one wrote none there"
 		noKept = "the old image does not keep the -write data either; " +
 			"if it stores data under its host name, set one with -hostname"
-		unseen          = "the new image starts but does not see data written by the old one (sh: 1: put: not found)"
 		noRestartEither = "the old image does not restart on its own data either; " +
 			"if it stores data under its host name, set one with -hostname"
 	)
@@ -137,7 +136,6 @@ func TestJudgeACommandThatTheShellMisses(t *testing.T) {
 	broke := func(detail string) Check { return Check{Status: Break, Detail: detail} }
 	skipped := func(detail string) Check { return Check{Status: Skip, Detail: detail} }
 	noWrite := skipped("the -write command is not in the new image; use one that both images have")
-	noRead := skipped("the -read command is not in the new image; use one that both images have")
 	both := all(newWroteNothing, shellMissesWrite, shellMissesRead)
 
 	expectGuesses(t, checkPlacement, []guessCase{
@@ -169,6 +167,16 @@ func TestJudgeACommandThatTheShellMisses(t *testing.T) {
 		sameFor("only after the restart", func(seen *situation) { seen.newFacts.ReadAgain = shellMissed() },
 			broke("DATA LOST: it was readable, then gone once the container was recreated (sh: 1: put: not found)")),
 	})
+}
+
+func TestJudgeOldDataWhenTheShellMissesACommand(t *testing.T) {
+	t.Parallel()
+
+	const unseen = "the new image starts but does not see data written by the old one (sh: 1: put: not found)"
+
+	broke := func(detail string) Check { return Check{Status: Break, Detail: detail} }
+	noRead := Check{Status: Skip, Detail: "the -read command is not in the new image; use one that both images have"}
+	both := all(newWroteNothing, shellMissesWrite, shellMissesRead)
 
 	expectGuesses(t, checkOldData, []guessCase{
 		sameFor("both", both, noRead),
