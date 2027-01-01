@@ -45,12 +45,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- A program that is missing inside `sh -c '...'` no longer counts as lost data. When the
-  shell of `-write` or `-read` says that it cannot find the program and exits with 127,
-  `data placement`, `recreate` and `old data` are not checked and ask for a command that
-  both images have, as for a missing command without a shell. They were a break. A program
-  that fails with another exit code or message is still one. `-ready` and `-health` do not
-  change.
+- `-write` or `-read` with `sh -c '...'` no longer counts as lost data when the shell cannot
+  find the first program of the script and exits with 127. `data placement`, `recreate` and
+  `old data` are then not checked and ask for a command that both images have, as for a
+  missing command without a shell. They were a break. It stays a break when another program
+  ran before the missing one or may have, as in `cset 42 && cflush`, when the script stores
+  something before it, when the program fails in another way, and when `-read` worked in
+  the first run of the new image and is not found only on the old data. `-ready` and
+  `-health` do not change.
 - `recreate` is a break when `-write` or `-read` works on the old image and fails on
   the new one in their first runs, also when the old image does not restart or does
   not keep its data. It was not checked, and the failed command was not named. After a

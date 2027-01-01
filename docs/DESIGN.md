@@ -374,9 +374,38 @@ code cannot show.
   `sh: line 0: client: not found` (older and newer BusyBox), `sh: 1: client: not found`
   (dash), `bash: line 1: client: command not found` (bash). `exec` and `eval` add their
   name before or after the number.
+- A missing program says nothing about a program that ran before it. In
+  `cset 42 && cflush`, `cset` may have written to the wrong folder, and a skip would hide
+  that lost data. So the script counts as missing only when nothing ran before the
+  missing program, or only commands of the shell itself that store nothing, such as `cd`,
+  `export`, `set`, `echo` or `test`. Otherwise the failure is judged like any other.
+- An output redirection before the missing program can store data too, unless it goes to
+  `/dev/null` or to another open output, as `>&2` does. `.`, `source`, `trap` and `eval`
+  can run anything. Only the text of `eval` and of `sh -c` inside the script is read, when
+  it has no variable, backslash or command substitution.
+- larxus does not parse the shell. It splits the script into words and commands, and keeps
+  the failure when it meets something it does not know, or that can run in another order
+  than it is written: a function, a loop, `case`, backquotes, or a `$(...)` that is not
+  the value of a variable.
+- A program that the same shell also reported as not found did not run. So
+  `cget | cfmt` counts as missing when both are missing, whichever message comes last. The
+  same program twice is fine as well, but not after a `cd` or a new `PATH` between them,
+  because the first one may have been found.
+- `old data` is skipped for a `-read` that the shell cannot find only when `-read` also
+  failed in the first run of the new image. When it worked there, the program is in the
+  image, and the old data hides it, for example because the client is installed into the
+  volume. That is a break. A command that is missing without a shell is still a skip there.
 - A `-write` that fails with another exit code is judged before a `-read` that the shell
   cannot find. Otherwise a real failure of the new image would no longer be a break.
 - The accepted limits of that. These stay a failure, so they can be a false break:
+  - A program ran before the missing one, or may have. `cset 42 && cflush` without
+    `cflush` is a break also when the new image loses nothing. So are `sleep 1; client put`
+    and `cat file | client put`, because `sleep` and `cat` are programs too.
+  - The script ends with another exit code than 127, although the client is missing:
+    `client get | head -1` and `client get || echo none` end with 0, and
+    `client put || exit 1` with 1.
+  - Another program looks for the client and says so in its own words, with 127:
+    `timeout 5 client put` and `env A=1 client put`.
   - bash answers a missing full path with `No such file or directory`, and a program whose
     interpreter is missing with `required file not found`.
   - The name comes from a variable that is set outside the script, or the script hides the
@@ -385,10 +414,14 @@ code cannot show.
     another program that is not told its name, such as `su -c`.
 - And these count as missing, although the client may be there, so a real break can end as
   "not checked":
-  - BusyBox and dash also say `not found` when the interpreter of a script is missing.
+  - BusyBox and dash also say `not found`, with 127, when the interpreter of a script is
+    missing, or the dynamic loader of a binary. Tried with a glibc binary in Alpine and in
+    a BusyBox image with musl, and with a musl binary in Debian. bash says
+    `required file not found` there, which stays a failure.
   - A client that prints the same line itself, with the name of the shell and a word of
     the script, and exits with 127.
-  - A script that goes on after the client failed and ends with a program that is missing.
+  - A program that runs after the missing one, when the script still ends with 127, as in
+    `client put; code=$?; cset 42; exit $code`. Only what comes before is looked at.
 
 ## Required checks
 
@@ -869,8 +902,9 @@ code cannot show.
 - `touches` changes only the mode of a folder that holds a file of the image, and
   writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
-  shell and runs the words of `sh -c "..."` as a command. It says that a command is not
-  found as dash does, with exit code 127.
+  shell and runs the words of `sh -c "..."` as a command. Of the shell's operators it
+  knows only `&&` and `;`. It says that a command is not found as dash does, with exit
+  code 127.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
   `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
   32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
@@ -906,6 +940,9 @@ code cannot show.
 - `client` and `tidy` also have the program as `client`, which `quiet` lacks. `tidy` writes
   no file of its own. `cannot`, `forgets` and `helpless` are `tidy` with a client that
   fails: it refuses to write, loses the value at each start, or calls a missing helper.
+- `flushes` is `tidy` with a second program, `flush`, which the others lack. `astray` is
+  `tidy` with a client that succeeds but writes to `/tmp`. `installs` has the client only
+  in its volume, so it is there in the first run and not on the old data.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
