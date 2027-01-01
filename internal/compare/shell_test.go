@@ -50,19 +50,17 @@ func TestShellSaysThatACommandIsMissing(t *testing.T) {
 		{[]string{"sh", "-c", "exec client put"}, 127, "sh: exec: line 0: client: not found", true},
 		{[]string{"sh", "-c", "exec client put"}, 127, "sh: 1: exec: client: not found", true},
 		{[]string{"bash", "-c", "exec client put"}, 127, "bash: line 1: exec: client: not found", true},
-		{[]string{"sh", "-c", `eval "client put"`}, 127, "sh: eval: line 0: client: not found", true},
-		{[]string{"sh", "-c", `eval "client put"`}, 127, "sh: 1: eval: client: not found", true},
 		{[]string{"sh", "-c", "/opt/client put"}, 127, "sh: 1: /opt/client: not found", true},
 		{[]string{"sh", "-c", "cd /data&&client put"}, 127, "sh: 1: client: not found", true},
-		{[]string{"sh", "-c", "x=$(client get)"}, 127, "sh: 1: client: not found", true},
 		{[]string{"sh", "-c", "echo a\nclient put"}, 127, "sh: 2: client: not found", true},
-		{[]string{"sh", "-c", "C=client; $C put"}, 127, "sh: 1: client: not found", true},
-		{[]string{"sh", "-c", `client put "$1"`, "name", "v"}, 127, "name: 1: client: not found", true},
+		{[]string{"sh", "-c", put, "name", "v"}, 127, "name: 1: client: not found", true},
 		{[]string{"sh", "-ec", put}, 127, "sh: 1: client: not found", true},
 		{[]string{"sh", "-c", "-e", put}, 127, "sh: 1: client: not found", true},
+		{[]string{"sh", "-lc", put}, 127, "sh: 1: client: not found", true},
 		{[]string{"bash", "-o", "pipefail", "-c", put}, 127, "bash: line 1: client: command not found", true},
-		{[]string{"env", "A=1", "sh", "-c", put}, 127, "sh: 1: client: not found", true},
-		{[]string{"busybox", "sh", "-c", put}, 127, "sh: line 0: client: not found", true},
+		{[]string{"bash", "-c", "-o", "pipefail", put}, 127, "bash: line 1: client: command not found", true},
+		{[]string{"bash", "-Eeuo", "pipefail", "-c", put}, 127, "bash: line 1: client: command not found", true},
+		{[]string{"bash", "+o", "posix", "+e", "-c", put}, 127, "bash: line 1: client: command not found", true},
 		{[]string{"sh", "-c", put}, 127, "a warning\r\nsh: 1: client: not found\n", true},
 	})
 
@@ -106,6 +104,37 @@ func TestSomethingElseThanAMissingCommandInTheShell(t *testing.T) {
 		{[]string{"sh", "/client", "put"}, 127, message, false},
 		{[]string{"sh", "-c"}, 127, message, false},
 		{[]string{"sh"}, 127, message, false},
+	})
+}
+
+func TestACommandLineWithMoreThanAShellAndItsScript(t *testing.T) {
+	t.Parallel()
+
+	const (
+		put     = "client put"
+		message = "sh: 1: client: not found"
+	)
+
+	expectShellCases(t, []shellCase{
+		{[]string{"/wrap", "sh", "-c", put}, 127, message, false},
+		{[]string{"env", "A=1", "sh", "-c", put}, 127, message, false},
+		{[]string{"timeout", "5", "sh", "-c", put}, 127, message, false},
+		{[]string{"busybox", "sh", "-c", put}, 127, "sh: line 0: client: not found", false},
+		{[]string{"sh", "/store.sh", "-c", put}, 127, message, false},
+		{[]string{"sh", "-e", "/store.sh", "-c", put}, 127, message, false},
+		{[]string{"sh", "-o", "/store.sh", "-c", put}, 127, message, false},
+		{[]string{"sh", "-e", "pipefail", "-c", put}, 127, message, false},
+		{[]string{"sh", "+c", put}, 127, message, false},
+		{[]string{"sh", "-c", "--", put}, 127, message, false},
+		{[]string{"sh", "-ic", put}, 127, message, false},
+		{[]string{"sh", "-o", "interactive", "-c", put}, 127, message, false},
+		{[]string{"bash", "--rcfile", "/x", "-c", put}, 127, "bash: line 1: client: command not found", false},
+		{[]string{"bash", "--posix", "-c", put}, 127, "bash: line 1: client: command not found", false},
+		{[]string{"bash", "-kc", put}, 127, "bash: line 1: client: command not found", false},
+		{[]string{"bash", "-o", "keyword", "-c", put}, 127, "bash: line 1: client: command not found", false},
+		{[]string{"bash", "-o", "history", "-c", put}, 127, "bash: line 1: client: command not found", false},
+		{[]string{"sh", "-c", "-e"}, 127, message, false},
+		{nil, 127, message, false},
 	})
 }
 

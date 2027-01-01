@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/phuoctmse/larxus/internal/engine"
@@ -12,10 +11,17 @@ import (
 
 const exitCommandNotFound = 127
 
-const betweenShellWords = " \t\r\n;&|()<>{}'\"`$=!\\"
+const (
+	optionLetters = `[-+][a-hjl-zA-Z]+`
+	optionName    = `allexport|errexit|errtrace|functrace|noglob|nounset|pipefail|posix|verbose|xtrace`
+)
 
-var shellNotFound = regexp.MustCompile(
-	`^(?:(?:exec|eval): )?(?:(?:line )?\d+: )?(?:(?:exec|eval): )?([^:\s]+): (?:command )?not found$`)
+var (
+	shellNotFound = regexp.MustCompile(
+		`^(?:(?:exec|eval): )?(?:(?:line )?\d+: )?(?:(?:exec|eval): )?([^:\s]+): (?:command )?not found$`)
+	shellOptions    = regexp.MustCompile(`^` + optionLetters + `$`)
+	shellOptionName = regexp.MustCompile(`^(?:` + optionName + `)$`)
+)
 
 func missingInShell(argv []string, result engine.ExecResult) bool {
 	call := shellCallIn(argv)
@@ -23,10 +29,7 @@ func missingInShell(argv []string, result engine.ExecResult) bool {
 		return false
 	}
 
-	missing := call.missingPrograms(cmp.Or(result.Stderr, result.Stdout))
-	last := missing[len(missing)-1]
-
-	return slices.Contains(shellWords(call.script), last) && nothingRanBefore(call.script, missing)
+	return onlyMisses(call.script, call.missingPrograms(cmp.Or(result.Stderr, result.Stdout)))
 }
 
 type shellCall struct{ speaker, script string }
@@ -46,27 +49,27 @@ func (c shellCall) missingPrograms(output string) []string {
 }
 
 func shellCallIn(argv []string) shellCall {
-	shell := slices.IndexFunc(argv, isShell)
-	if shell < 0 {
+	if len(argv) == 0 || !isShell(argv[0]) {
 		return shellCall{}
 	}
 
-	speaker, rest := argv[shell], argv[shell+1:]
+	speaker, rest := argv[0], argv[1:]
+	hasCommand := false
 
-	option := slices.IndexFunc(rest, isCommandOption)
-	if option < 0 {
-		return shellCall{}
-	}
-
-	rest = rest[option+1:]
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+	for len(rest) > 0 && shellOptions.MatchString(rest[0]) {
+		hasCommand = hasCommand || isCommandOption(rest[0])
+		needsName := strings.Contains(rest[0], "o")
 		rest = rest[1:]
+
+		if needsName && len(rest) > 0 && shellOptionName.MatchString(rest[0]) {
+			rest = rest[1:]
+		}
 	}
 
-	switch len(rest) {
-	case 0:
+	switch {
+	case !hasCommand || len(rest) == 0:
 		return shellCall{}
-	case 1:
+	case len(rest) == 1:
 		return shellCall{speaker, rest[0]}
 	default:
 		return shellCall{rest[1], rest[0]}
@@ -83,9 +86,5 @@ func isShell(word string) bool {
 }
 
 func isCommandOption(word string) bool {
-	return strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "--") && strings.Contains(word, "c")
-}
-
-func shellWords(script string) []string {
-	return strings.FieldsFunc(script, func(char rune) bool { return strings.ContainsRune(betweenShellWords, char) })
+	return strings.HasPrefix(word, "-") && strings.Contains(word, "c")
 }
