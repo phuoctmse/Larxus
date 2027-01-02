@@ -1011,7 +1011,7 @@ func TestJudgeSaysWhatChangedAfterTheContainerWasRecreated(t *testing.T) {
 		{"only a warning is left", answered("42"), onlyWarned("w1"), lost + "w1)"},
 		{"the whole answer on standard error is gone", onlyWarned("w1"), answered(""), lost + "no output)"},
 		{"a line of standard error is gone", onlyWarned("w1\nw2"), onlyWarned("w1"), lost + "w1)"},
-		{"the command fails", answered("a"), failed("a\nb"), lost + "a)"},
+		{"the command fails", answered("a"), failed("a\nb"), lost + "b)"},
 	} {
 		seen := healthy()
 		seen.newFacts.Read, seen.newFacts.ReadAgain = test.read, test.again

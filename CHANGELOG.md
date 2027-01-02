@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and commit of Larxus, the Docker version, and the ID and repository digest of each
   image. `-json` has the new fields `larxus`, `dockerVersion`, `oldImage` and
   `newImage`.
+- A release also publishes larxus as an image for Linux on amd64 and arm64,
+  `ghcr.io/phuoctmse/larxus`, tagged like the release, and the README shows how to run
+  it in CI. It needs the Docker socket, which is equal to root on the machine.
 - `-fail-on-warning` makes a warning of `-read` on old data that the old image never
   printed a break of `old data`, with exit code 1. Without it, it stays a note. It does
   the same for a lost line of an answer on standard error alone.
@@ -42,6 +45,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `-write` or `-read` with `sh -c '...'` no longer counts as lost data when the shell cannot
+  find the program of a simple script and exits with 127, as in `cd /x && client put`.
+  `data placement`, `recreate` and `old data` are then not checked and ask for a command
+  that both images have, as for a missing command without a shell. They were a break. It
+  stays a break when the script has another program, as in `cset 42 && cflush`, or anything
+  that is not simple, such as `if`, parentheses, `$(...)`, a comment or a redirection to a
+  file, when something stands before the shell, as in `env A=1 sh -c`, when the program
+  fails in another way, and when `-read` worked in the first run of the new image and is
+  not found only on the old data. `-ready` and `-health` do not change.
+- `recreate` is a break when `-write` or `-read` works on the old image and fails on
+  the new one in their first runs, also when the old image does not restart or does
+  not keep its data. It was not checked, and the failed command was not named. After a
+  guess of the new image's readiness it stays not checked and names the command.
+  A command that the new image lacks is not checked, not a break.
+- An interrupted run no longer says that the temporary containers and volumes were
+  removed when Docker reported that one of them could not be removed. It says that
+  some may be left and to run `larxus clean`.
 - An image that exits while `-write`, `-read` or `-health` runs in it is reported as an
   exit, with its log, also when Docker reports the exit late. It could count as a
   command that failed, or stop the run with Docker's error. A run with a command that
@@ -92,6 +112,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when it starts on an empty volume. Such a file counted as written later when the
   image was ready within the same second. It is skipped when the files of the new
   image keep changing while larxus lists them.
+- `old data` no longer misses that the new image cannot write to the old data when
+  it wrote while larxus listed its files, or when its files kept changing then.
+  larxus now pauses each container for that list. When Docker cannot pause, it lists
+  while the image runs, as before. An image that exits because of the pause is not a
+  break when the old image does the same: the run stops with exit code 2. With much
+  data, `ports` can now miss a port that opens some seconds after ready, unless
+  `-ready` checks it, and `start` an exit that comes only after the image has run
+  some more seconds.
 - An image that exits by itself a few seconds after it is ready, for example because it
   has no network, is no longer a break of `start` when the old image does the same.
   larxus runs the old image once more before it blames the new one, and stops with exit
@@ -121,6 +149,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names the lines that are
   missing, up to four, or one that is too many. It showed only the first line of the new answer.
+- When a `-write`, `-read` or `-health` command fails, the report leaves out the lines
+  that the same command also printed when it succeeded, and shows the first one that is
+  left. It showed only the first line, often a warning that hid the reason. Without
+  `-ready` and without a `HEALTHCHECK`, a failed `-read` of `old data` that is a break
+  also says that the new image may not have finished starting.
 - Without `-ready` and without a `HEALTHCHECK`, `ports` and `shutdown` no longer judge
   an old image that may still be starting. When it has no open port, or is killed when
   it stops, the check is skipped and asks for `-ready`. It was ok or a note before, so

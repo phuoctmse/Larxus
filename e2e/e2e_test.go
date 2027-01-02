@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,18 +53,20 @@ func dockerfiles() map[string]string {
 	withoutVolume := strings.Replace(base, "VOLUME /data\n", "", 1)
 	ownedByOther := strings.Replace(base,
 		"COPY --chown=1000:1000 empty /data\n", "COPY --chown=2000:2000 empty /data\n", 1)
-
 	nested := strings.Replace(base,
 		"VOLUME /data\n", "COPY --chown=1000:1000 empty /data/deep\nENV DATA=/data/deep\nVOLUME /data/deep\n", 1)
 
 	withoutShell := strings.Replace(ownedByOther, "COPY app /bin/sh\n", "", 1)
 
-	return map[string]string{
+	images := map[string]string{
 		"base":     base,
 		"shared":   base + "ENV SHARED=1\n",
 		"open":     base + "ENV SHARED=1 OPEN=1\n",
 		"reader":   withoutShell + "ENV SHARED=1\nUSER 2000\n",
 		"once":     base + "ENV ONCE=1\n",
+		"bulky":    base + "ENV BULK=1\n",
+		"late":     ownedByOther + "ENV BULK=1 LATE=1\nUSER 2000\n",
+		"churning": ownedByOther + "ENV BULK=1 CHURN=1\nUSER 2000\n",
 		"onceuid":  ownedByOther + "ENV ONCE=1\nUSER 2000\n",
 		"nested":   nested,
 		"around":   nested + "VOLUME /data\n",
@@ -75,11 +78,6 @@ func dockerfiles() map[string]string {
 		"stubborn": base + "ENV STUBBORN=1\n",
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
-		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
-		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
-		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
-		"changing": base + "ENV LISTEN_UDP=\"udp4/0.0.0.0:5353" + strings.Repeat(" udp4/0.0.0.0:changing", 3) + "\"\n",
-		"crowded":  base + "ENV LISTEN=0.0.0.0:9090 LISTEN_UDP=\"" + strings.Repeat(" udp4/127.0.0.1:0", 600) + "\"\n",
 		"crash":    base + "ENV CRASH=1\n",
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
@@ -106,6 +104,33 @@ func dockerfiles() map[string]string {
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 		"quiet":    base + "ENV QUIET=1\n",
 		"bare":     strings.Replace(base, "COPY app /bin/sh\n", "", 1) + "ENV QUIET=1\n",
+	}
+	maps.Copy(images, moreDockerfiles())
+
+	return images
+}
+
+func moreDockerfiles() map[string]string {
+	client := base + "COPY app /bin/client\n"
+	inVolume := strings.Replace(base, "VOLUME", "COPY --chown=1000:1000 app /data/client\nVOLUME", 1)
+
+	return map[string]string{
+		"udp":      base + "ENV LISTEN_UDP=udp4/0.0.0.0:5353\n",
+		"udp6":     base + "ENV LISTEN_UDP=udp6/[::]:5353\n",
+		"hidden":   base + "ENV LISTEN_UDP=\"udp4/127.0.0.1:5353 udp6/[::]:40000\"\n",
+		"changing": base + "ENV LISTEN_UDP=\"udp4/0.0.0.0:5353" + strings.Repeat(" udp4/0.0.0.0:changing", 3) + "\"\n",
+		"crowded":  base + "ENV LISTEN=0.0.0.0:9090 LISTEN_UDP=\"" + strings.Repeat(" udp4/127.0.0.1:0", 600) + "\"\n",
+		"single":   base + "ENV SINGLEUSE=1\n",
+		"noput":    base + "ENV REFUSE=put\n",
+		"noget":    base + "ENV REFUSE=get\n",
+		"client":   client,
+		"tidy":     client + "ENV QUIET=1\n",
+		"cannot":   client + "ENV QUIET=1 REFUSE=put\n",
+		"forgets":  client + "ENV QUIET=1 WIPE=1\n",
+		"helpless": client + "ENV QUIET=1 HELPER=helper\n",
+		"flushes":  client + "COPY app /bin/flush\nENV QUIET=1\n",
+		"astray":   client + "COPY --chown=1000:1000 empty /tmp\nENV QUIET=1 DATA=/tmp\n",
+		"installs": inVolume + "ENV QUIET=1 PATH=/data:/bin\n",
 	}
 }
 
@@ -306,6 +331,20 @@ func TestFileWrittenBeforeReadyIsNoBreak(t *testing.T) {
 	options := compareOptions("once", "onceuid")
 	options.Ready = options.Read
 
+	checkBreaks(t, options, nil, "")
+}
+
+func TestFindsAWriteWhileTheFilesAreListed(t *testing.T) {
+	options := compareOptions("bulky", "late")
+	options.Ready = []string{app, "listening"}
+	options.Write, options.Read, options.Health = nil, nil, nil
+
+	checkBreaks(t, options, []string{oldData}, "cannot write to /data/zz (uid 1000")
+
+	options.New = imageRef("churning")
+	checkBreaks(t, options, []string{oldData}, "runs as uid 2000 and cannot write to /data")
+
+	options.New = imageRef("bulky")
 	checkBreaks(t, options, nil, "")
 }
 
@@ -966,6 +1005,58 @@ func TestStillBlamesWhatAGuessDoesNotExplain(t *testing.T) {
 	}
 }
 
+func TestNamesACommandThatFailsWhenTheOldImageCannotBeRecreated(t *testing.T) {
+	const advice = "it may not have finished starting; add -ready to be sure"
+
+	for _, test := range []struct{ oldName, newName, command string }{
+		{"single", "noput", "-write"},
+		{"wipes", "noget", "-read"},
+	} {
+		t.Run(test.newName, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			detail := "the " + test.command + " command fails on the new image: NOREPLICAS"
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectCheck(t, report, expected(recreate, compare.Break, detail))
+
+			options.Ready, options.Settle = nil, 3*time.Second
+
+			if report, err = runLarxus(t, options); err != nil {
+				t.Fatal(err)
+			}
+
+			expectCheck(t, report, expected(recreate, compare.Skip, detail))
+			expectCheck(t, report, expected(recreate, compare.Skip, advice))
+
+			if breaks, _ := breaksIn(report); len(breaks) != 0 {
+				t.Errorf("breaks = %q after a guess\n%+v", breaks, report.Checks)
+			}
+		})
+	}
+}
+
+func TestAnImageThatStartsOnlyOnceIsNoBreakOfItself(t *testing.T) {
+	for _, ready := range [][]string{{app, "listening"}, nil} {
+		options := compareOptions("single", "single")
+		options.Ready, options.Settle = ready, 3*time.Second
+
+		report, err := runLarxus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if breaks, _ := breaksIn(report); len(breaks) != 0 {
+			t.Errorf("ready %q: breaks = %q\n%+v", ready, breaks, report.Checks)
+		}
+
+		expectCheck(t, report, expected(recreate, compare.Skip, "does not restart on its own data either"))
+	}
+}
+
 func TestAMissingWriteCommandIsNotLostData(t *testing.T) {
 	for _, test := range []struct {
 		oldName string
@@ -985,6 +1076,95 @@ func TestAMissingWriteCommandIsNotLostData(t *testing.T) {
 			}
 
 			expectCheck(t, report, expected(placement, test.want, test.detail))
+		})
+	}
+}
+
+func TestACommandThatTheShellCannotFindIsNotLostData(t *testing.T) {
+	const (
+		notInNew = "command is not in the new image"
+		noHelper = "sh: 1: helper: not found"
+	)
+
+	skipped := func(name string) compare.Check { return expected(name, compare.Skip, notInNew) }
+	broke := func(name, detail string) compare.Check { return expected(name, compare.Break, detail) }
+
+	for _, test := range []struct {
+		oldName, newName string
+		want             []compare.Check
+	}{
+		{"tidy", "quiet", []compare.Check{skipped(placement), skipped(recreate), skipped(oldData)}},
+		{"client", "quiet", []compare.Check{broke(placement, "none there"), skipped(recreate), skipped(oldData)}},
+		{"tidy", "cannot", []compare.Check{broke(placement, "none there"), broke(recreate, "refused to put")}},
+		{"tidy", "forgets", []compare.Check{broke(recreate, "DATA LOST"), broke(oldData, "does not see data")}},
+		{"tidy", "helpless", []compare.Check{
+			broke(placement, "none there"), broke(recreate, noHelper), broke(oldData, noHelper),
+		}},
+		{"tidy", "tidy", []compare.Check{
+			expected(placement, compare.OK, ""), expected(recreate, compare.OK, ""), expected(oldData, compare.OK, ""),
+		}},
+	} {
+		t.Run(test.oldName+" to "+test.newName, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Write, options.Read = []string{"sh", "-c", "client put 42"}, []string{"sh", "-c", "client get"}
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range test.want {
+				expectCheck(t, report, want)
+			}
+		})
+	}
+}
+
+func TestAProgramThatTheShellFindsIsJudged(t *testing.T) {
+	const (
+		put, get = "client put 42", "client get"
+		noFlush  = "sh: 1: flush: not found"
+		notInNew = "command is not in the new image"
+	)
+
+	fine := func(name string) compare.Check { return expected(name, compare.OK, "") }
+	skipped := func(name string) compare.Check { return expected(name, compare.Skip, notInNew) }
+	broke := func(name, detail string) compare.Check { return expected(name, compare.Break, detail) }
+	lost := []compare.Check{
+		broke(placement, "none there"), broke(recreate, noFlush), broke(oldData, "does not see data"),
+	}
+
+	for _, test := range []struct {
+		oldName, newName, write, read string
+		want                          []compare.Check
+	}{
+		{"flushes", "astray", put + " && flush ok", get, lost},
+		{"flushes", "astray", put + "; flush ok", get, lost},
+		{"flushes", "tidy", put, get + "; flush ok", []compare.Check{
+			fine(placement), broke(recreate, noFlush), broke(oldData, noFlush),
+		}},
+		{"flushes", "tidy", put + " && flush ok", get, []compare.Check{
+			fine(placement), broke(recreate, noFlush), fine(oldData),
+		}},
+		{"flushes", "quiet", put + "; flush ok", get, []compare.Check{
+			skipped(placement), skipped(recreate), skipped(oldData),
+		}},
+		{"tidy", "installs", put, get, []compare.Check{
+			fine(placement), fine(recreate), broke(oldData, "sh: 1: client: not found"),
+		}},
+	} {
+		t.Run(test.newName+" "+test.write+" "+test.read, func(t *testing.T) {
+			options := compareOptions(test.oldName, test.newName)
+			options.Write, options.Read = []string{"sh", "-c", test.write}, []string{"sh", "-c", test.read}
+
+			report, err := runLarxus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range test.want {
+				expectCheck(t, report, want)
+			}
 		})
 	}
 }

@@ -17,12 +17,16 @@ const (
 	shownLogLines          = 25
 	exitKilled             = 137
 	stopTimeTolerance      = 200 * time.Millisecond
+	shortestNamedPause     = time.Second
 )
 
 type Probe struct {
 	Ran, OK, CommandMissing bool
+	MissingInShell          bool
 	Output, Stdout, Stderr  string
 }
+
+func (p Probe) missing() bool { return p.CommandMissing || p.MissingInShell }
 
 func (p Probe) mayComeFromExit() bool {
 	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
@@ -58,6 +62,7 @@ type Facts struct {
 	Started        bool
 	StartError     string
 	Lived          time.Duration
+	Frozen         time.Duration
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -87,6 +92,12 @@ func (f Facts) volumeFiles() int {
 	}
 
 	return files
+}
+
+func (f Facts) commandMissing() bool {
+	writeFailed := f.Write.Ran && !f.Write.OK
+
+	return f.Write.missing() || f.Read.CommandMissing || f.Read.MissingInShell && !writeFailed
 }
 
 func (f Facts) keepsData() bool {
@@ -172,6 +183,8 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 		return engine.Container{}, err
 	}
 
+	untilReady := time.Since(start.at)
+
 	if err = r.listFilesAtReady(ctx, id, facts); err != nil {
 		return engine.Container{}, err
 	}
@@ -180,7 +193,7 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 		err = r.readPorts(ctx, id, side, facts)
 	}
 
-	facts.Lived = time.Since(start.at)
+	facts.Lived = time.Since(start.at) - facts.Frozen
 
 	running, err := r.inspectAfter(ctx, id, err, facts.Write, facts.Read, facts.Health)
 	if err != nil {
@@ -188,8 +201,9 @@ func (r *runner) lookAtRunning(ctx context.Context, id string, side subject, fac
 	}
 
 	if !running.State.Running {
-		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
 		facts.Lived = running.State.Lifetime()
+		facts.Frozen = max(0, min(facts.Frozen, facts.Lived-untilReady))
+		facts.Started, facts.StartError = false, r.exitedAfterPause(ctx, running, facts.Frozen)
 	}
 
 	return running, nil
@@ -266,7 +280,16 @@ func (r *runner) exited(ctx context.Context, id string, state engine.ContainerSt
 }
 
 func (r *runner) exitedAfterReady(ctx context.Context, container engine.Container) string {
-	return "became ready, then " + r.exited(ctx, container.ID, container.State)
+	return r.exitedAfterPause(ctx, container, 0)
+}
+
+func (r *runner) exitedAfterPause(ctx context.Context, container engine.Container, frozen time.Duration) string {
+	paused := ""
+	if frozen >= shortestNamedPause {
+		paused = fmt.Sprintf("was paused by larxus for %s, ", frozen.Round(time.Second))
+	}
+
+	return "became ready, " + paused + "then " + r.exited(ctx, container.ID, container.State)
 }
 
 func (r *runner) create(ctx context.Context, name, imageID string, volumes map[string]string) (string, error) {
@@ -471,7 +494,8 @@ func (r *runner) probe(ctx context.Context, id string, argv []string) (Probe, er
 
 	return Probe{
 		Ran: true, OK: result.Code == 0, CommandMissing: result.CommandMissing,
-		Output: result.Output, Stdout: result.Stdout, Stderr: result.Stderr,
+		MissingInShell: missingInShell(argv, result),
+		Output:         result.Output, Stdout: result.Stdout, Stderr: result.Stderr,
 	}, nil
 }
 
@@ -499,7 +523,10 @@ func (r *runner) removeContainer(ctx context.Context, name string) {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
 
-	if err := r.docker.RemoveWithAnonymousVolumes(ctx, name); err != nil && !engine.IsNotFound(err) {
+	err := r.docker.RemoveWithAnonymousVolumes(ctx, name)
+	r.noteRemoval("container "+name, err)
+
+	if err != nil && !engine.IsNotFound(err) {
 		r.logf("could not remove container %s: %v (run: larxus clean)", name, err)
 	}
 }

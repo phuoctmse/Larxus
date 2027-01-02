@@ -99,6 +99,14 @@ code cannot show.
 - Containers are removed by name, and the removal is set up before the
   container is created. So it also covers a container that was created just as
   the run was interrupted. A container that does not exist is not an error.
+- An interrupted run says that everything was removed only when every removal
+  succeeded in the end, as far as Docker reports it. Docker does not report an
+  anonymous volume that it could not remove: it answers success when the container is
+  gone and only logs the volume. Each removal that fails is noted under the name of the
+  container or volume, and a later removal of the same one that succeeds, or finds
+  nothing, takes the note away. When a note stays, the last line says that some may be
+  left, not that they are: Docker may still remove a container after larxus stopped
+  waiting.
 - Removing a container also removes its anonymous volumes.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
@@ -168,7 +176,16 @@ code cannot show.
 - `recreate` decides in this order: the checks that need no command of the new image; a
   missing command is a skip; a failing `-write`, then a failing `-read`, is a break, or
   a skip after a guess; then changed, empty and other answers are judged, which a guess
-  does not soften.
+  does not soften. Only a `-read` that the shell of `sh -c` cannot find comes after a
+  failing `-write`, see Commands without a shell.
+- An old image that does not restart, or does not keep its data, gives nothing to
+  compare after the recreate. Its first run still does. So a `-write` or `-read` that
+  succeeded there and fails in the first run of the new image is judged before that
+  skip, in the same way. A command that fails only after a restart is not judged this
+  way, and a missing command leaves the skip as it was. When only the new image does
+  not restart, the restart is judged instead, because it says why the image exited.
+- A command that fails on the old image in its first run stops the run with exit code 2
+  before anything is judged.
 - When the new image was ready by a guess and was killed at its first stop, the kill may
   have broken its own data. A new image that then does not restart makes `recreate` a
   skip, which still shows why it failed. It stays a break when `-read` answered in the
@@ -289,11 +306,30 @@ code cannot show.
   just before its exit and the new one just after. So when the new image exited and
   the old one was not seen running for 2 seconds longer than that, larxus runs the old
   one once more, for that long. If it exits too, the run stops with a `BaselineError`.
+  That run is paused as the new image was, see Writing to old data.
 - That run gets anonymous volumes, so the data that the old image wrote stays as it
   is. What its commands print is not compared.
 - The accepted limits of that: an image whose time to live differs by more than 2
   seconds between runs can still be blamed. So can one that exits just when larxus
   looks at it in a later run, after its container is recreated or on the old data.
+
+## Why a command failed
+
+- The report shows one line of the output of a failed `-write`, `-read` or `-health`
+  command. The first line is often a warning that the program prints on every run,
+  and the reason comes after it.
+- So the lines that the same command printed when it succeeded, on the old image or
+  in another run, are left out, and the first line that is left is shown. No word such
+  as "error" is looked for, because each program words its errors in its own way.
+- When nothing is left, the first line is shown.
+- The last line is not used: `psql` and `redis-cli` can print the reason first and a
+  hint or a second message after it.
+- The accepted limits of that: a warning that is new, or that differs in every run,
+  such as one with a time or an ID in it, is still shown instead of the reason. A
+  reason that the command also printed when it succeeded is left out.
+- A `-read` that fails on the old data of a new image that was ready by a guess, and
+  that answered in its first run, stays a break. The report says that it may not have
+  finished starting, because converting old data can take longer than a first start.
 
 ## Logs
 
@@ -320,7 +356,99 @@ code cannot show.
   of several lines is not refused: it becomes one command with the words of all lines.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
-  command says nothing about the data, so `recreate` and `old data` are skipped.
+  command says nothing about the data, so `recreate` and `old data` are skipped, and
+  `data placement` as described under Readiness.
+- With `sh -c '...'` Docker finds the shell, and the shell misses the program. For
+  `-write` and `-read`, that counts as missing too when the exit code is 127, the last
+  line on standard error is the shell's own `not found`, and the script is simple enough
+  to know that no program ran. The last line of standard output counts when standard error
+  is empty, as after `2>&1`.
+- `-ready` does not use this, because a program can appear while the image starts, so
+  larxus keeps asking. Nor does `-health`: a program that its shell cannot find is a
+  failure there, see Readiness.
+- The message counts only when the shell that `-c` was given to says it: `sh`, `ash`,
+  `dash` or `bash`. The line must start with the name of that shell, or with the name that
+  follows the script, and must name a program of the script. So a client that is there but
+  calls a helper that is missing stays a failure. A script says its own name instead, and
+  a shell that the client starts names the helper, which is not in the script of the user.
+- The wording was taken from real images: `sh: client: not found` and
+  `sh: line 0: client: not found` (older and newer BusyBox), `sh: 1: client: not found`
+  (dash), `bash: line 1: client: command not found` (bash). `exec` and `eval` add their
+  name before or after the number.
+- The command must start with the shell, and only short options may stand between it and
+  the script, such as `-ec` or `-o pipefail`. In `/wrap sh -c cflush` and
+  `sh /store.sh -c cflush` a program runs before the shell reads the script.
+- A missing program says nothing about a program that ran. In `cset 42 && cflush`, `cset`
+  may have written to the wrong folder, and a skip would hide that lost data. Code that read
+  any script to find out what ran was tried, and it misread some. So larxus accepts only a
+  script that it understands completely, and judges every other failure as usual:
+  - It is a list of commands joined by `&&`, `;`, `|` or a line end.
+  - Each command is a program that this shell reported as not found, or `cd`, `export`,
+    `set`, `echo` or an assignment. Assignments, `exec` and `command` may stand before the
+    missing program.
+  - `cd`, `export` and assignments come before the first missing program or in front of it.
+    After it, they could mean that the first one was found.
+  - Words have letters, digits, `_./:,=+@%-`, quoted text, `$NAME` and `${NAME}`. Double
+    quotes have no other `$` and no backquote.
+  - The only redirections are `2>&1` and `>/dev/null`, each as a word of its own.
+- Some scripts of that form still run a program, so these are refused as well:
+  - A `$` or a backquote in single quotes in `cd`, `export` or an assignment. A shell runs
+    the command in `PS4='$(cset 42)'; set -x`, and bash the one in
+    `RANDOM='a[$(cset 42)]'`. `$_` is refused because it can pass on such a text.
+  - An assignment, `exec` or `command` before a program when the script has another
+    program. In `command coproc; coproc cset 42` bash does not find the first `coproc`
+    and runs `cset` with the second.
+  - A program named `time`. In bash called as `sh`, `time -x` is not found, and
+    `time cset 42` runs `cset`.
+  - Some options of the shell or of `set`. `-k` turns the argument in `cflush PATH=/opt`
+    into an assignment, and `-H -o history` can put text of an earlier line into the
+    script. `-i` is an interactive shell. After `-o` only common names are accepted, such
+    as `pipefail`.
+- `old data` is skipped for a `-read` that the shell cannot find only when `-read` also
+  failed in the first run of the new image. When it worked there, the program is in the
+  image, and the old data hides it, for example because the client is installed into the
+  volume. That is a break. A command that is missing without a shell is still a skip there.
+- A `-write` that fails with another exit code is judged before a `-read` that the shell
+  cannot find. Otherwise a real failure of the new image would no longer be a break.
+- The accepted limits of that. These stay a failure, so they can be a false break:
+  - The script has another program. `cset 42 && cflush` without `cflush` is a break also
+    when the new image loses nothing. So are `sleep 1; client put`,
+    `cat file | client put` and `test -e /x; client put`. When both are missing,
+    `cset 42 && cflush` is a break too, because the shell reports only `cset`;
+    `cset 42; cflush` is not.
+  - The script is not simple: it has `if`, parentheses, `$(...)`, a comment, `eval`, a
+    nested `sh -c`, `$1`, a pattern such as `*`, another redirection, or a program name from
+    a variable, as in `C=client; $C put`.
+  - The command does not start with the shell, as in `env A=1 sh -c`, `busybox sh -c` and
+    `timeout 5 sh -c`, or the shell has a long option or `-i`.
+  - The script ends with another exit code than 127, although the client is missing:
+    `client get | head -1` and `client get || echo none` end with 0, and
+    `client put || exit 1` with 1.
+  - Another program looks for the client and says so in its own words, with 127:
+    `timeout 5 client put` and `env A=1 client put`.
+  - bash answers a missing full path with `No such file or directory`, and a program whose
+    interpreter is missing with `required file not found`.
+  - Another line comes after the message of the shell.
+  - The shell is another one or speaks another language than English.
+- And these count as missing, although the client may be there, so a real break can end as
+  "not checked":
+  - BusyBox and dash also say `not found`, with 127, when the interpreter of a script is
+    missing, or the dynamic loader of a binary. Tried with a glibc binary in Alpine and in
+    a BusyBox image with musl, and with a musl binary in Debian. bash says
+    `required file not found` there, which stays a failure.
+  - A client or an `echo` that prints the same line itself, with the name of the shell and
+    a program of the script, when the command ends with 127.
+  - A login shell, as in `sh -lc`, runs the profile files of the image first, and `bash -c`
+    runs the file named by a `BASH_ENV` of the image. What these files store is not looked
+    at.
+  - A variable of the image or of `-e` holds the text of a command, and the script assigns
+    it to a variable that bash calculates, as in `RANDOM=$X`, or sets `-x` with such a `PS4`.
+  - The image defines a bash function with the name of a shell command, such as `echo` or
+    `cd`, through a variable such as `BASH_FUNC_echo%%`. bash then runs the function.
+  - A program removes itself when it runs, and the script calls it twice, as in `mig; mig`
+    or `mig && mig`. The first call runs, and the shell does not find the second. Seen in
+    BusyBox sh, dash and bash called as `sh`; with bash called as `bash` it stays a break.
+    Refusing such scripts would make `client put a && client put b` a false break.
 
 ## Required checks
 
@@ -500,19 +628,68 @@ code cannot show.
   after a complete list before it runs the commands. What they write then has a later
   second than everything in the list. The tenth is for Linux, which takes file times
   from a clock that can be some milliseconds late.
-- The accepted limits of that: what the image writes on its own can be missed until
-  the commands start. That is a write with the same size in the second of the write
-  before it, or one to a file that was not listed yet.
+- larxus pauses the container while it lists, and unpauses it before the wait and
+  the commands. Otherwise a write during a long list counted as made before ready,
+  and a file that kept shrinking broke off Docker's archive, so write access was not
+  judged. Both hid a real break.
+- The wait after the list is not paused. With little data the image so gets about the
+  same running time as before to open its ports. With much data it gets less, because
+  a long list also gave it time, and paused it no longer does. With 600 MB, a port that
+  opened about 3 seconds after ready and a `-ready` that did not look at it, `ports` was
+  ok without the pause and is a break with it. With 1 MB it is a break either way. A
+  `-ready` that checks the port avoids that.
+- Both images are paused, so that both run about equally long.
+- An image may take the pause for a hang and exit. The image with more data is paused
+  longer, so this could happen to the new one alone. So before larxus blames a new
+  image that exited, it also pauses the extra run of the old one, for as long as the
+  new one was, and then gives it at least 2 seconds to exit. When the new image exited
+  during the pause, only the time until then counts. When the extra run cannot be
+  paused, the run stops with Docker's error, because nothing is proven.
+- The report names a pause of a second or more before an exit. The user cannot know of
+  it otherwise.
+- Time paused is not counted as time lived, so the old image is not taken to have
+  outlasted a new one that exited, only because listing its files took long. The
+  lifetime of an image that exits comes from Docker and keeps the pause, so the extra
+  run of the old one takes that much longer. When the old image exits by itself in that
+  extra time, a real break of the new one ends as a `BaselineError`.
+- A HEALTHCHECK does not run while the container is paused. Docker then calls the
+  container unhealthy until the next check after it (tried with Docker 29.9.3).
+  larxus asks for the health only before the pause.
+- The pause does not touch `-timeout`, which ends before it, or `-stop-timeout`: the
+  container is unpaused before it is stopped.
+- An interrupted run unpauses the containers and then removes them, with a time limit
+  of 30 seconds for each step. While Docker still reads the archive of very much data,
+  it accepts neither. With 2 GB such a run ended after 60 seconds, and after 30 without
+  the pause. With 12 GB both limits ran out, and two paused containers and two volumes
+  were left. Without the pause some are left too, seen with 6 GB. `larxus clean`
+  removes them.
+- When Docker cannot pause, as rootless Docker on cgroup v1, or the container just
+  exited, larxus lists the files while it runs and says so in its progress lines.
+  When a container stays paused after the unpause failed, the run stops with an
+  error, because no command could run in it. larxus looks for 2 seconds before that:
+  when the image was killed during the list, Docker notices it only after the list and
+  first says that the container is still paused.
+- The accepted limits of that: a write with the same size in the second of the write
+  before it can be missed until the commands start. An old image that exits because of
+  the pause ends the run with a `BaselineError`, so nothing is compared. An image that
+  watches its own processes with a time limit may restart them after the pause instead
+  of exiting, and larxus does not notice that. A kill of larxus during a list leaves a
+  container paused; `larxus clean` removes it.
+- Without a pause, a write during a long list counts as made before ready.
 - larxus lists and waits for the old image too. Otherwise the new image would have to
   live longer before larxus asks whether it still runs, and a port that opens late
   could look different. That list is only used when the `-write` command is not in the
   new image, see Readiness.
 - The list takes time when there is much data: 600 MB took 37 to 48 seconds on Docker
-  Desktop when only the new image was listed. An image that exits by itself within
-  that time does not pass, old or new.
-- The image still runs while larxus lists its files. When a file shrinks meanwhile,
-  Docker's archive breaks off. larxus tries three times. After that it does not know
-  what was written, and `old data` is skipped unless it has a break or a note to show.
+  Desktop when only the new image was listed. An image that exits at a fixed time
+  within that list does not pass, old or new. One that has to run some more seconds
+  first, for example to retry five times, now gets only the time after the list. With
+  much data `start` can miss such an exit, which it found without the pause. With
+  little data it is missed either way.
+- Without a pause, the image still runs while larxus lists its files. When a file
+  shrinks meanwhile, Docker's archive breaks off. larxus tries three times. After that
+  it does not know what was written, and `old data` is skipped unless it has a break or
+  a note to show.
 - The second way is to run `-write` again, on the old data and on the new image's
   own data. Only a failure on the old data alone is a break: a command like
   `create table` fails on both. The old image does not run it again, because that
@@ -865,6 +1042,26 @@ code cannot show.
 - The version of GoReleaser is only in `.tool-versions`. Both workflows read it from
   there, so CI cannot test another version than the one that releases.
 
+## Official image
+
+- The image holds only the program and the licence. larxus talks to Docker over the
+  socket itself, so it needs no `docker` program, no shell, no home folder and no
+  certificates.
+- It runs as root, because the socket usually belongs to root and to a group whose
+  number differs from one machine to the next.
+- The image builds from source with the flags of the release binaries, and with the Go
+  version of `toolchain` in `go.mod`. A unit test fails when the two differ. So when
+  Dependabot moves the Go image, move `go.mod` in the same pull request.
+- Go takes the commit from `.git`, so the context keeps it and there is no
+  `.dockerignore`. In a git worktree `.git` only points outside the context, and the
+  image then says `commit unknown`.
+- The image is published after the release, so a release that fails publishes none.
+- There is no `latest` tag. A pre-release, or a fix for an older version, would have to
+  be kept from moving it, and a CI job should name a version.
+- The build uses the commands of Docker itself. BuildKit builds both platforms at once,
+  and is pinned like the other inputs. Go cross-compiles and the last stage runs
+  nothing, so no emulation is needed.
+
 ## End-to-end tests
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
@@ -880,7 +1077,9 @@ code cannot show.
 - `touches` changes only the mode of a folder that holds a file of the image, and
   writes less to the volume than `large`.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
-  shell and runs the words of `sh -c "..."` as a command.
+  shell and runs the words of `sh -c "..."` as a command. Of the shell's operators it
+  knows only `&&` and `;`. It says that a command is not found as dash does, with exit
+  code 127.
 - `udp` and `udp6` listen on the same UDP port, one on IPv4 and one only on IPv6.
   `hidden` has the UDP sockets that must not be listed, on loopback and on a port from
   32768 up. `changing` has a fixed UDP port and three that depend on the clock, so each
@@ -905,9 +1104,20 @@ code cannot show.
 - `once` and `onceuid` write `conf` only on an empty volume, and keep the value in a
   file that all may change. They wait for the start of a second first, so that this
   write and ready fall into the same second in nearly every run.
+- `bulky`, `late` and `churning` keep large sparse files, which use no disk and make
+  the list long. `late` writes a file one second after its second ready check. That
+  leaves a slow machine time to pause it first, and is less than the wait after the
+  list, so the write comes before the stop. `churning` keeps shrinking a file. Without
+  the pause both are missed; how surely depends on how fast Docker streams the list.
 - `quiet` and `bare` write no file of their own when they start. `bare` also has no
   shell, so a `-write` command that runs a shell is missing there. Every other image
   with a volume writes there at the start, which keeps the break.
+- `client` and `tidy` also have the program as `client`, which `quiet` lacks. `tidy` writes
+  no file of its own. `cannot`, `forgets` and `helpless` are `tidy` with a client that
+  fails: it refuses to write, loses the value at each start, or calls a missing helper.
+- `flushes` is `tidy` with a second program, `flush`, which the others lack. `astray` is
+  `tidy` with a client that succeeds but writes to `/tmp`. `installs` has the client only
+  in its volume, so it is there in the first run and not on the old data.
 - `hostname` stores its data in a folder named after its host name. `base` does not, so
   it cannot find that data. Without `-hostname` this is hidden behind a skip.
 - The tests share one Docker and check that nothing is left behind, so they do
@@ -929,6 +1139,8 @@ code cannot show.
 
 - `commits` has its own workflow, because only that job reads the title of a pull
   request. An edited title or description then starts nothing else.
+- The `image` job builds both platforms of the image and runs one through the socket,
+  because `release.yml` only builds it after a tag is pushed. It publishes nothing.
 - A new `ci` run for a pull request cancels the older one. A push to `master` has no
   pull request number, so its group is its own run ID and nothing cancels it.
 - macOS is not in the matrix of `other-os`. GitHub looks at `if` before it fills in
@@ -945,8 +1157,16 @@ code cannot show.
 - Anyone who may push a tag can put it on any commit. So `release.yml` first checks
   that the commit is on `master`, then runs the tests itself. An earlier CI run is
   not trusted: it may have failed, been cancelled or never have run on this commit.
-- Only the last job may write, and it needs all the others. When one of them fails
-  or is skipped, GitHub skips it, and nothing is published.
+- Only the last two jobs may write: `release` writes contents, then `image` writes
+  packages. `release` needs every job before it, so when one of them fails or is
+  skipped, nothing is published.
+- When `image` fails, the release is already public, without an image. Use "Re-run
+  failed jobs", which runs only `image` again. Do not use "Re-run all jobs": it runs
+  `release` too, and GoReleaser refuses files that exist already.
+- A tag with `+`, such as `v0.2.0+build.1`, is valid semver, but Docker refuses it as
+  an image tag. So `on-master` refuses it before anything is published.
+- A new package on ghcr.io is private. After the first release, the owner must make it
+  public once by hand, in the settings of the package.
 - The check needs the whole history. In a shallow checkout git does not know
   `master`, and then it stops the release too.
 - `actions/checkout` fails when the tag no longer points to the commit that started

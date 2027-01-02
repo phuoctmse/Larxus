@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	exitNotFound    = 127
 	ownerOnly       = 0o600
 	ownFolder       = 0o700
 	readableByAll   = 0o644
@@ -29,15 +30,39 @@ const (
 	largeFile       = 3 << 20
 	pollInterval    = 10 * time.Millisecond
 
+	bulkFile        = 192 << 20
+	bulkShrunk      = 1 << 20
+	shrunkTime      = time.Millisecond
+	grownTime       = 15 * time.Millisecond
+	lateWriteDelay  = time.Second
+	passesUntilDone = 2
+
 	firstChangingPort = 6000
 	changingPorts     = 26000
 )
 
 func main() {
 	if err := run(context.Background(), filepath.Base(os.Args[0]), os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(report(err))
 	}
+}
+
+type notFoundError struct{ command string }
+
+func (e notFoundError) Error() string { return "sh: 1: " + e.command + ": not found" }
+
+func report(err error) int {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exit.ExitCode()
+	}
+
+	if _, ok := errors.AsType[notFoundError](err); ok {
+		return exitNotFound
+	}
+
+	fmt.Fprintln(os.Stderr, err)
+
+	return 1
 }
 
 func run(ctx context.Context, name string, args []string) error {
@@ -48,14 +73,18 @@ func run(ctx context.Context, name string, args []string) error {
 
 	stored := filepath.Join(folder, cmp.Or(os.Getenv("FILE"), "value"))
 
-	if name == "sh" {
-		return runAsShell(ctx, args[1])
+	if line := shellLine(name, args); line != "" {
+		return runAsShell(ctx, line)
 	}
 
 	if os.Getenv("WARMUP") != "" && slices.Contains([]string{"put", "get", "ok"}, args[0]) {
 		if err := checkListening(ctx); err != nil {
 			return err
 		}
+	}
+
+	if args[0] == os.Getenv("REFUSE") {
+		return errors.New("NOREPLICAS refused to " + args[0])
 	}
 
 	switch args[0] {
@@ -73,6 +102,19 @@ func run(ctx context.Context, name string, args []string) error {
 		return serve(ctx, folder)
 	default:
 		return fmt.Errorf("unknown command %s", args[0])
+	}
+}
+
+func shellLine(name string, args []string) string {
+	helper := os.Getenv("HELPER")
+
+	switch {
+	case name == "sh":
+		return args[1]
+	case name == "client" && helper != "":
+		return "sh -c " + helper
+	default:
+		return ""
 	}
 }
 
@@ -147,12 +189,34 @@ func warn(file string) error {
 	return nil
 }
 
-func runAsShell(ctx context.Context, line string) error {
+func runAsShell(ctx context.Context, script string) error {
+	var err error
+
+	for always := range strings.SplitSeq(script, "; ") {
+		for line := range strings.SplitSeq(always, " && ") {
+			if err = runLine(ctx, line); err != nil {
+				break
+			}
+		}
+	}
+
+	return err
+}
+
+func runLine(ctx context.Context, line string) error {
 	words := strings.Fields(line)
 	command := exec.CommandContext(ctx, words[0], words[1:]...)
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 
-	return command.Run()
+	err := command.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		missing := notFoundError{words[0]}
+		fmt.Fprintln(os.Stderr, missing)
+
+		return missing
+	}
+
+	return err
 }
 
 func checkOffline() error {
@@ -244,6 +308,10 @@ func prepare(folder string) error {
 		return prepareOnce(folder)
 	}
 
+	if os.Getenv("BULK") != "" {
+		return prepareBulk(folder)
+	}
+
 	if os.Getenv("OPEN") != "" {
 		if err := os.Chmod(folder, writableByAll); err != nil {
 			return err
@@ -296,6 +364,60 @@ func markStarted(folder string) error {
 	return nil
 }
 
+func prepareBulk(folder string) error {
+	for name, size := range map[string]int64{"big": bulkFile, "churn": bulkFile, "zz": 0} {
+		file := filepath.Join(folder, name)
+		if _, err := os.Stat(file); err == nil {
+			continue
+		}
+
+		if err := os.WriteFile(file, nil, readableByAll); err != nil {
+			return err
+		}
+
+		if err := os.Truncate(file, size); err != nil {
+			return err
+		}
+	}
+
+	if os.Getenv("CHURN") != "" {
+		go churn(filepath.Join(folder, "churn"))
+	}
+
+	return nil
+}
+
+func churn(file string) {
+	for {
+		if os.Truncate(file, bulkShrunk) != nil {
+			return
+		}
+
+		time.Sleep(shrunkTime)
+
+		if os.Truncate(file, bulkFile) != nil {
+			return
+		}
+
+		time.Sleep(grownTime)
+	}
+}
+
+func writeAfterReady(listener net.Listener, file string) {
+	for range passesUntilDone {
+		connection, err := listener.Accept()
+		if err != nil || connection.Close() != nil {
+			return
+		}
+	}
+
+	time.Sleep(lateWriteDelay)
+
+	if err := os.WriteFile(file, []byte("late"), readableByAll); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+}
+
 func setUpSlowly() error {
 	delay := os.Getenv("SLOW")
 	if delay == "" {
@@ -315,11 +437,27 @@ func beforePreparing(folder string) (bool, error) {
 		return stopped, err
 	}
 
+	if err := refuseSecondStart(folder); err != nil {
+		return false, err
+	}
+
 	if err := wipe(folder); err != nil {
 		return false, err
 	}
 
 	return false, errors.Join(writeOutsideData(), writeLargeFile())
+}
+
+func refuseSecondStart(folder string) error {
+	if os.Getenv("SINGLEUSE") == "" {
+		return nil
+	}
+
+	if err := os.MkdirAll(folder, ownFolder); err != nil {
+		return err
+	}
+
+	return os.Mkdir(filepath.Join(folder, "used"), ownFolder)
 }
 
 func wipe(folder string) error {
@@ -414,6 +552,10 @@ func serve(ctx context.Context, folder string) error {
 
 	if err := listenUDP(ctx); err != nil {
 		return err
+	}
+
+	if os.Getenv("LATE") != "" {
+		go writeAfterReady(listener, filepath.Join(folder, "zz"))
 	}
 
 	if os.Getenv("FRAGILE") != "" {
