@@ -181,7 +181,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the name of a variable looks secret, or its value looks like a key, this also hides a
   host or a folder at the start of the value. The scheme and the host of a URL stay
   readable, and so does the folder in a variable such as `DB_PASSWORD_FILE` or
-  `TLS_KEY`.
+  `TLS_KEY`. For a name such as `TLS_KEY`, the folder is hidden too when what follows it
+  is hidden, as for a match of more than eight characters.
 - larxus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
   password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
   `-v` it is instead.
