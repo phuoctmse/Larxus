@@ -22,8 +22,11 @@ const (
 
 type Probe struct {
 	Ran, OK, CommandMissing bool
+	MissingInShell          bool
 	Output, Stdout, Stderr  string
 }
+
+func (p Probe) missing() bool { return p.CommandMissing || p.MissingInShell }
 
 func (p Probe) mayComeFromExit() bool {
 	return p.CommandMissing && strings.Contains(p.Output, "no such file or directory")
@@ -92,7 +95,9 @@ func (f Facts) volumeFiles() int {
 }
 
 func (f Facts) commandMissing() bool {
-	return f.Write.CommandMissing || f.Read.CommandMissing
+	writeFailed := f.Write.Ran && !f.Write.OK
+
+	return f.Write.missing() || f.Read.CommandMissing || f.Read.MissingInShell && !writeFailed
 }
 
 func (f Facts) keepsData() bool {
@@ -489,7 +494,8 @@ func (r *runner) probe(ctx context.Context, id string, argv []string) (Probe, er
 
 	return Probe{
 		Ran: true, OK: result.Code == 0, CommandMissing: result.CommandMissing,
-		Output: result.Output, Stdout: result.Stdout, Stderr: result.Stderr,
+		MissingInShell: missingInShell(argv, result),
+		Output:         result.Output, Stdout: result.Stdout, Stderr: result.Stderr,
 	}, nil
 }
 
