@@ -447,8 +447,8 @@ code cannot show.
     `cd`, through a variable such as `BASH_FUNC_echo%%`. bash then runs the function.
   - A program removes itself when it runs, and the script calls it twice, as in `mig; mig`
     or `mig && mig`. The first call runs, and the shell does not find the second. Seen in
-    BusyBox sh and dash; with bash it stays a break. Refusing such scripts would make
-    `client put a && client put b` a false break.
+    BusyBox sh, dash and bash called as `sh`; with bash called as `bash` it stays a break.
+    Refusing such scripts would make `client put a && client put b` a false break.
 
 ## Required checks
 
