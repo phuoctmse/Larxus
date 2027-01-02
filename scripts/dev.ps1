@@ -77,13 +77,15 @@ function Get-RawArgument {
 }
 
 function Get-EnvName([string[]]$argv) {
+    $count = 0
     for ($n = 0; $n -lt $argv.Count; $n++) {
         $name = ''
+        if ($argv[$n] -match '^--?e(=|$)') { $count++ }
         if ($argv[$n] -match '^--?e=([^=]+)$') { $name = $Matches[1] }
         elseif ($n -gt 0 -and $argv[$n - 1] -match '^--?e$') { $name = $argv[$n] }
         if ($name -eq '' -or $name.Contains('=')) { continue }
         if ($name -eq 'DOCKER_HOST') { throw '-e DOCKER_HOST would redirect larxus itself; write -e DOCKER_HOST=VALUE' }
-        if (-not (Test-Path -LiteralPath "env:$name")) { throw "-e ${name}: not set in your shell" }
+        if (-not (Test-Path -LiteralPath "env:$name")) { throw "-e number $count has no = and names no variable of your shell" }
         $name
     }
 }

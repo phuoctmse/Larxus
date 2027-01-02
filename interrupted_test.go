@@ -115,7 +115,7 @@ type outcome struct {
 	stdout, stderr string
 }
 
-func serveInterrupted(t *testing.T, docker *interruptedDocker) string {
+func serveInterrupted(t *testing.T, docker http.Handler) string {
 	t.Helper()
 
 	socket := filepath.Join(t.TempDir(), "s")

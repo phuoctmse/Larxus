@@ -62,8 +62,8 @@ func TestCheckVolumeRefusesRealData(t *testing.T) {
 	t.Parallel()
 
 	for _, volume := range []string{"/srv/db:/data", "pgdata:/data", "data", "/", "//", "/a/..", ""} {
-		if CheckVolume(volume) == nil {
-			t.Errorf("%q was accepted", volume)
+		if err := CheckVolume(volume); err == nil || strings.HasPrefix(err.Error(), "-v "+volume) {
+			t.Errorf("%q was accepted or repeated: %v", volume, err)
 		}
 	}
 

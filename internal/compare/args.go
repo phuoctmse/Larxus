@@ -84,12 +84,12 @@ func isShellOperator(word string) bool {
 
 func CheckVolume(volume string) error {
 	if strings.Contains(volume, ":") {
-		return fmt.Errorf("-v %s: give only the path inside the container; "+
-			"larxus never mounts host folders or existing volumes, it uses temporary ones", volume)
+		return errors.New("must not have a colon; give only the path inside the container; " +
+			"larxus never mounts host folders or existing volumes, it uses temporary ones")
 	}
 
 	if !path.IsAbs(volume) || path.Clean(volume) == "/" {
-		return fmt.Errorf("-v %s: must be an absolute path inside the container, such as /data", volume)
+		return errors.New("must be an absolute path inside the container, such as /data")
 	}
 
 	return nil

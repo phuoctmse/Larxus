@@ -164,6 +164,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   enough for ok or a note. A place outside the volumes that both images write to, but
   where the new one writes much more, is a note.
 
+### Security
+
+- The password inside a URL is hidden as it was written, decoded and in the usual
+  encodings, also when Go cannot parse the URL. With `%20`, lower-case hex such as
+  `%2f` or a bare `%` in the password, an image that printed the URL with another
+  database name made the report show the password. 0.1.0 has this problem too.
+- Every password is hidden when a value holds more than one URL.
+- A password in a parameter of a URL or in a connection string is hidden, as in
+  `?password=...`, `host=db password=...`, `app:...@tcp(db:3306)/shop` and
+  `app:...@/shop`. What follows `password=`, `passwd=`, `pwd=`, `secret=` or `token=`
+  in the output is hidden even when it is not from `-e`.
+- A value from `-e` is also hidden when an image prints it URL-encoded.
+- The start of a secret is hidden when a program cuts it short in its message, or when
+  larxus cuts the output after 64 KiB. Up to eight characters can stay visible. When
+  the name of a variable looks secret, or its value looks like a key, this also hides a
+  host or a folder at the start of the value. The scheme and the host of a URL stay
+  readable, and so does the folder in a variable such as `DB_PASSWORD_FILE` or
+  `TLS_KEY`. For a name such as `TLS_KEY`, the folder is hidden too when what follows it
+  is hidden, as for a match of more than eight characters.
+- larxus no longer repeats a value of `-e`, `-v` or `DOCKER_HOST` that it refuses. A
+  password typed as `-e PASSWORD:value` was printed. The message says which `-e` or
+  `-v` it is instead.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
