@@ -438,10 +438,17 @@ code cannot show.
     `required file not found` there, which stays a failure.
   - A client or an `echo` that prints the same line itself, with the name of the shell and
     a program of the script, when the command ends with 127.
-  - A login shell, as in `sh -lc`, runs the profile files of the image first. What they
-    store is not looked at.
+  - A login shell, as in `sh -lc`, runs the profile files of the image first, and `bash -c`
+    runs the file named by a `BASH_ENV` of the image. What these files store is not looked
+    at.
   - A variable of the image or of `-e` holds the text of a command, and the script assigns
     it to a variable that bash calculates, as in `RANDOM=$X`, or sets `-x` with such a `PS4`.
+  - The image defines a bash function with the name of a shell command, such as `echo` or
+    `cd`, through a variable such as `BASH_FUNC_echo%%`. bash then runs the function.
+  - A program removes itself when it runs, and the script calls it twice, as in `mig; mig`
+    or `mig && mig`. The first call runs, and the shell does not find the second. Seen in
+    BusyBox sh and dash; with bash it stays a break. Refusing such scripts would make
+    `client put a && client put b` a false break.
 
 ## Required checks
 
